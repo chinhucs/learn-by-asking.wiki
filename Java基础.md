@@ -147,3 +147,14 @@ volatile 关键字解决的是内存可见性的问题，会使得所有对 vola
 ![泛型](https://www.4spaces.org/more-about-java-generics/)
 
 Java 中的泛型只在源码中存在，在编译之后的字节码文件中就已经被替换为原生类型，并在相应的位置插入强制类型转换。普通的类型变量在未指定边界的情况下将被擦除为 Object。当泛型遇到重载时需要注意。
+
+### 用 Java 实现生产者消费者的三种方法
+[文章参考](https://www.cnblogs.com/happyPawpaw/archive/2013/01/18/2865957.html)
+![生产者-消费者示意图](https://github.com/chinhucs/learn-by-asking/blob/master/img/producer-consumer.png)
+
+生产者和消费者问题是线程模型中的经典问题：生产者和消费者在同一时间段内共用同一个存储空间。生产者向空间里存放数据，而消费者取用数据。如果不加以协调可能会出现以下问题：存储空间已满，而生产者占用着它，消费者等着生产者让出空间从而去除产品，生产者等着消费者消费产品，从而向空间中添加产品。互相等待，从而发生死锁。
+1. 使用 wait() 和 notify()
+2. 使用 await() 和 notify()，即线程锁的方式
+3. 使用阻塞队列
+
+三种方式原理一致，都是对独占空间加锁，阻塞和唤醒线程，第一种方式比较传统；第三种方式最简单，只需存储和取用，线程同步的操作交由 LinkedBlockingQueue 处理。
