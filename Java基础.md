@@ -158,3 +158,14 @@ Java 中的泛型只在源码中存在，在编译之后的字节码文件中就
 3. 使用阻塞队列
 
 三种方式原理一致，都是对独占空间加锁，阻塞和唤醒线程，第一种方式比较传统；第三种方式最简单，只需存储和取用，线程同步的操作交由 LinkedBlockingQueue 处理。
+
+### 简述 Java Object 类中的方法有哪些
+
+* wait()
+* notify()
+* notifyAll()
+* clone()
+* hashCode()
+* equals()
+* toString()
+* finalize()
