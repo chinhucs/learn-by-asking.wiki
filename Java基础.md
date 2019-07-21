@@ -218,3 +218,15 @@ Java 中的泛型只在源码中存在，在编译之后的字节码文件中就
 ### char 可以存储汉字吗？
 
 char 类型变量是用来存储 Unicode 编码的字符的，Unicode 编码字符集占用两个字节，并且包含了汉字，所以，char 类型的变量中可以存储汉字。不过，如果某个特殊的汉字没有被包含在 Unicode 编码字符集中，那么，这个 char 类型的变量中就不能存储这个特殊汉字。
+
+### Java 中的异常结构
+
+![异常结构](https://github.com/chinhucs/learn-by-asking/blob/master/img/exception-structure.png)
+
+#### Error 和 Exception
+1. Error 是程序无法处理的错误。比如 OutOfMemoryError、ThreadDeath 等。这些异常发生时，Java 虚拟机一般会选择线程终止。
+2. Exception 是程序本身可以处理的异常，这种异常分两大类：运行时异常和非运行时异常。程序中应当尽可能去处理这些异常。
+
+#### 运行时异常和非运行时异常
+1. 运行时异常都是 RuntimeException 类及其子类异常，如 NullPointerException、IndexOutOfBoundException 等，这些异常是不检查异常，程序中可以选择捕获处理，也可以不处理。这些异常一般是由程序逻辑错误引起的，程序应该从逻辑角度避免这类异常的发生。
+2. 非运行时异常是 RuntimeException 以外的异常，是受检查的异常（checked Exception），其必须被 try...catch 语句块所捕获，或者在方法签名里通过 throws 子句声明。受检查的异常必须在编译期被捕捉处理，如果不处理，程序就不能编译通过。如 IOException、SQLException 等以及用户自定义的 Exception 异常，一般情况下不自定义检查行异常。
