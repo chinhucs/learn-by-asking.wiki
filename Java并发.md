@@ -13,3 +13,12 @@ happens-before 口诀：如果两个操作之间具有 happens-before 关系，�
 6. 线程终止规则：线程的所有操作都 happens-before 对此线程的终止检测，可以通过 Thread.join() 方法结束、Thread.isAlive() 的返回值等手段检测到线程已经终止执行。
 7. 线程中断规则：对线程 interrupt() 方法的调用 happens-before 发生于被中断线程的代码检测到中断时事件的发生。
 
+### 简述 ThreadLocal 的实现原理
+
+首先，在每个线程 Thread 内部有一个 ThreadLocal.ThreadLocalMap 类型的成员变量 threadLocals，ThreadLocalMap 是 ThreadLocal 的内部类。这个 threadLocals 就是用来存储实际的变量副本的，键值为当前 ThreadLocal 变量，value 为变量副本。
+
+初始时，在 Thread 里面，threadLocals 为空，当通过 ThreadLocal 变量调用 get() 方法或者 set() 方法，就会对 Thread 类中的 threadLocals 进行初始化，并且以当前 ThreadLocal 变量为键值，以 ThreadLocal 要保存的副本变量为 value，存到 threadLocals。然后在当前线程里面，如果要使用副本变量，就可以通过 get() 方法在 threadLocals 里面查找。
+
+最常见的 ThreadLocal 使用场景为：用来解决数据库连接、Session 管理等。
+
+由于请求中的一个事务涉及多个 DAO 操作，而这些 DAO　中的　Connection 不能从连接池中获得，如果从连接池获得的话，两个 DAO 就用到了两个 Connection，这样的话是没有办法完成一个事务的。DAO 中的 Connection 如果是从 ThreadLocal 中获得 Connection 的话，那么这些 DAO 就会被纳入到同一个 Connection 之下。
