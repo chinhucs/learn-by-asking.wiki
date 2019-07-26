@@ -47,3 +47,12 @@ happens-before 口诀：如果两个操作之间具有 happens-before 关系，�
 * 创建线程池（可以利用 JDK 的 Executors，也可以自己实现）
 * 创建 Callable 或 Runnable 任务，提交到线程池
 * 通过返回的 Future.get() 获取返回的结果
+
+关于 Thread 或者 Runnable，首先 Runnable 是接口，实现了该接口的类还可以继承其他类，更灵活；其次，Runnable 任务可以在 Executors 中或者 ExecutorService 提交执行。
+
+Future 以及 Callable：Callable 和 Runnable 一样，都是代表抽象的计算任务，其中的 call() 方法作用与 run() 一样，但是会有一个返回值。Future 表示一个任务的声明周期，并提供了相应的方法来判断是否已经完成或取消，以及获取任务的结果。ExecutorService 中所有的 submit() 方法都会返回一个 Future。
+
+Callable 和 Runnable 的区别：
+1. Callable 定义的方法是 call()，而 Runnable 定义的方法是 run()
+2. Callable 的 call() 方法可以有返回值，而 Runnable 的 run() 方法不能有返回值
+3. Callable 的 call() 方法可以抛出异常，而 Runnable 的 run() 方法不能抛出异常
