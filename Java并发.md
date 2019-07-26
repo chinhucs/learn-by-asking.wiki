@@ -22,3 +22,28 @@ happens-before 口诀：如果两个操作之间具有 happens-before 关系，�
 最常见的 ThreadLocal 使用场景为：用来解决数据库连接、Session 管理等。
 
 由于请求中的一个事务涉及多个 DAO 操作，而这些 DAO　中的　Connection 不能从连接池中获得，如果从连接池获得的话，两个 DAO 就用到了两个 Connection，这样的话是没有办法完成一个事务的。DAO 中的 Connection 如果是从 ThreadLocal 中获得 Connection 的话，那么这些 DAO 就会被纳入到同一个 Connection 之下。
+
+### Java 中如何创建线程？
+
+一般来讲，Java 创建线程有四种方式：
+
+[Java 创建线程的四种方式](https://my.oschina.net/u/566591/blog/1576410)
+
+1. 继承 Thread 类
+* 继承 Thread 类
+* 重写 run() 方法
+* 直接调用 Thread.start() 执行
+2. 实现 Runnable 接口
+* 实现 Runnable 接口
+* 获取实现 Runnable 接口的实例，作为参数，创建 Thread 实例
+* 执行 Thread.start() 启动线程
+3. 实现 Callable 接口，结合 FutureTask 使用
+* 实现 Callable 接口
+* 以 Callable 的实现类作为参数，创建 FutureTask 实例
+* 将 FutureTask 作为 Thread 的参数，创建 Thread 实例
+* 通过 Thread.start() 启动线程
+* 通过 FutureTask.get() 阻塞获取线程的返回值
+4. 利用该线程池 ExecutorService、Callable、Future 实现
+* 创建线程池（可以利用 JDK 的 Executors，也可以自己实现）
+* 创建 Callable 或 Runnable 任务，提交到线程池
+* 通过返回的 Future.get() 获取返回的结果
