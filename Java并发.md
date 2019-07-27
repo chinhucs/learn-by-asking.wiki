@@ -111,3 +111,27 @@ Java 线程通信最常用的三种方式：
 Condition 的作用是对锁进行更精确的控制。Condition 中的 await() 方法相当于 Object 的 wait() 方法，Condition 中的 sinal() 方法相当于 Object 的 notify() 方法，Condition 中的 signalAll() 相当于 Object 的 notifyAll() 方法。不同的是，Object 中的 wait()，notify()，notifyAll() 方法是和同步锁（synchronized 关键字）捆绑使用的；而 Condition 是需要和互斥锁/共享锁捆绑使用的。
 
 在使用 notify() 方法进行通知时，被通知的线程却是由 JVM 随机选择的，而 ReentrantLock 和 Condition 类结合使用可以达到有选择性的进行线程通知，在调度上更加灵活。对于同一个锁，可以创建多个 Condition，在不同的情况下使用不同的 Conditon。例如多线程读/写一个缓冲区：当向缓冲区写入数据之后，唤醒读线程；当从缓冲区读出数据之后，唤醒写线程；并且当缓冲区满的时候，写线程需要等待；当缓冲区为空时，读线程需要等待。如果采用 Object 类中的 wait(), notify(), notifyAll() 实现该缓冲区，当像缓冲区写入数据唤醒读线程时，不可能通过 notify() 或 notifyAll() 明确地指定唤醒读线程，而只能通过 notifyAll 唤醒所有线程（但是 notifyAll() 无法区分唤醒的线程是读线程还是写线程）。但是，通过 Condition，就能明确地指定唤醒读线程。
+
+### 介绍一下 ReentrantLock
+
+[Java 中的锁](https://tech.meituan.com/2018/11/15/java-lock.html)
+
+ReentrantLock 是 java.util.concurrent.locks 中的一个可重入锁类。在高竞争条件下有很好的性能，且可以中断。ReentrantLock 是基于 AQS（AbstractQueuedSynchronizer）实现的。AQS 是基于 FIFO 队列的实现，整个 AQS 是典型的模板模式的应用，对于 FIFO 队列的各种操作在 AQS 中已经实现了，AQS 的子类一般只需要重写 tryAcquire(int arg) 和 tryRelease(int arg) 两个方法即可。
+
+ReentrantLock 中有一个抽象类 Sync，继承自 AbstractQueuedSynchronizer。ReentrantLock 根据传入构造方法的布尔类型参数实例化出 Sync 的实现类 FairSync 和 NonFairSync，分别表示公平的 Sync 和非公平的 Sync。FairSync 和 NonFairSync 都是 ReentrantLock 的静态内部类。Sync 是一个抽象类，而 FairSync 和 NonFairSync 则是具体类，分别对应了公平锁和非公平锁。
+
+所谓的公平性，是针对获取锁而言的，如果一个锁是公平的，那么每次都是同步队列中的第一个节点获取到锁，而非公平锁则不一定，有可能刚释放的线程再次获取到锁。平时用的比较多的是非公平锁，所以看下非公平锁是如何实现的。假设线程 1 调用了 ReentrantLock.lock() 方法，那么线程 1 将会独占锁，这个调用链比较简单：
+
+第一个获取锁的线程就做了两件事情：
+1. 设置 AbstractQueuedSynchronizer 的 state 为 1（同步状态，0 表示未锁）
+2. 设置 AbstractOwnableSynchronizer 的 thread 为当前线程（这个是 AQS 父类 AbstractOwnableSynchronizer 的属性，表示独占模式同步器的当前拥有者）
+```java
+final void lock() {
+    if (compareAndSetState(0, 1)) {
+        setExclusiveOwnerThread(Thread.currentThread());
+    } else {
+        acquire(1);
+    }
+}
+```
+3. 当第二个线程想要获取锁时，会执行 else 语句，调用 acquire() 方法，进而调用 tryAcquire() 方法，如果 tryAcquire() 返回失败，则将其加入等待队列。
