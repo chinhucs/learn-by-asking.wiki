@@ -209,3 +209,14 @@ Java 程序需要通过栈上的引用数据来操作堆上的具体对象。对
 ### 简述 Minor GC 和 Full GC
 
 从新生代空间（包括 Eden 和 Survivor 区域）回收内存被称为 Minor GC，对老年代回收内存被称为 Major GC，而 Full GC 是对整个堆来说的，出现 Full GC 的时候经常伴随至少一次的 Minor GC，但非绝对的。Major GC 的速度一般会比 Minor GC 慢 10 倍以上。
+
+### JVM OutOfMemoryError 的种类
+
+* 堆溢出：被缓存的实例 Cache 对象，大的 map、list 引用、大的对象等等
+* 栈溢出：栈帧太多，也就是函数调用层级过多时就会出现此异常，检查是否有死递归的情况
+* 当 GC 为释放很小空间而占用大量时间时
+* 方法区溢出：这一部分用于存放 Class 和 Meta 的信息，Class 在被 Load 的时候被放入 PermGen space 区域（包括常量池、静态变量），它和存放 instance 的 Heap 区域不同，GC 不会在主程序运行期间对 PermGen space 进行清理，所以如果你的 app 会 load 很多 Class 的话，就很可能出现 PermGen space 错误。可以通过设置 JVM 启动参数来解决：-XX:MaxPermSize=256m
+
+### 方法区会发生 OutOfMemoryError 吗？什么时候会呢？发生之后你怎么解决？
+
+这一部分用于存放 Class 和 Meta 的信息，Class 在被 Load 的时候被放入 PermGen space 区域（包括常量池、静态变量），它和存放 instance 的 Heap 区域不同，GC 不会在主程序运行期间对 PermGen space 进行清理，所以如果你的 app 会 load 很多 Class 的话，就很可能出现 PermGen space 错误。可以通过设置 JVM 启动参数来解决：-XX:MaxPermSize=256m
