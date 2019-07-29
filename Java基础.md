@@ -238,3 +238,14 @@ char 类型变量是用来存储 Unicode 编码的字符的，Unicode 编码字�
 3. 接口的默认方法。默认方法允许我们在接口中添加新的方法，只需要使用 default 关键字，然后加上方法的实现。这样不会破坏实现这个接口的已有类的兼容性，也就是说不会强迫实现接口的类实现默认方法。
 4. 方法和构造方法的引用：使用“::”关键字来传递方法或者构造方法的引用
 5. HashMap 中添加了红黑树的结构，在冲突较多的情况下提高了查询时的性能。
+
+### Java 开发过程中遇到过哪些 Exception？
+
+1. java.lang.nullpointerexception 解释是"程序遇上了空指针",就是调用了未经初始化的对象或者是不存在。
+2. java.lang.classnotfoundexception 解释是"指定的类不存在"，这里主要考虑一下类的名称和路径是否正确即可。
+3. java.lang.arrayindexoutofboundsexception 解释是"数组下标越界"，现在程序中大多都有对数组的操作，因此在调用数组的时候一定要认真检查，看自己调用的下标是不是超出了数组的范围。
+4. java.lang.OutOfMemoryError
+内存不足错误。当可用内存不足以让Java虚拟机分配给一个对象时抛出该错误。
+5. java.lang.NoSuchMethodException 解释是"方法未找到异常"。
+6. java.lang.FileNotFoundException 解释是“文件未找到异常”。
+7. java.lang.StackOverflowError堆栈溢出错误。当一个应用递归调用的层次太深而导致堆栈溢出时抛出该错误。
