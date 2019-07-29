@@ -227,4 +227,26 @@ FixedThreadPool 和 SingleThreadPool 都是采用无界的 LinkedBlockingQueue �
 
 使用 jstack 命令
 
-### 
+### synchronized 的实现（无锁队列等）
+
+synchronized 的底层实现主要依靠 Lock-Free（CAS）的队列，基本思路是自旋后阻塞，竞争切换后继续竞争锁，稍微牺牲了公平性，但获得了高吞吐量。
+
+在 Java 中每个对象都有一个 monitor 对象与之对应，在重量级锁的状态下，对象的 mark word 存放的是一个指针，指向了与之对应的 monitor 对象。这个 monitor 对象就是实现重量锁的关键。注意我这里说的是实现重量锁的关键，所以偏向锁、轻量锁在实现上和monitor是没有关系的。
+
+一个 monitor 对象包括这么几个关键字段：ContentionList，EntryList ，WaitSet，owner。其中 ContentionList、EntryList 、WaitSet 都是由 ObjectWaiter 的链表结构，owner 指向持有锁的线程。
+
+![monitor 对象结构](https://github.com/chinhucs/learn-by-asking/blob/master/img/monitor-structure.png)
+
+1. 线程状态及状态转换：当多个线程同时请求某个对象监视器时，对象监视器会设置几种状态用来区分请求的线程：
+* Contention List：所有请求锁的线程将被首先放置到该竞争队列
+* Entry List：Contention List 中那些有资格成为候选人的线程被移到 Entry List
+* Wait Set：那些调用 wait 方法被阻塞的线程被放置到 Wait Set
+* OnDeck：任何时刻最多只能有一个线程正在竞争锁，该线程称为 OnDeck
+* Owner：获得锁的线程称为 Owner
+* !Owner：释放锁的线程
+
+新请求锁的线程将首先被加入到 ConetentionList 中，当某个拥有锁的线程（Owner 状态）调用 unlock 之后，如果发现 EntryList 为空则从ContentionList 中移动线程到 EntryList，下面说明下 ContentionList 和 EntryList 的实现方式：
+* 1.1 ContentionList 虚拟队列。ContentionList 并不是一个真正的 Queue，而只是一个虚拟队列，原因在于 ContentionList 是由 Node 及其next 指 针逻辑构成，并不存在一个 Queue 的数据结构。ContentionList 是一个后进先出（LIFO）的队列，每次新加入 Node 时都会在队头进行， 通过 CAS 改变第一个节点的的指针为新增节点，同时设置新增节点的 next 指向后续节点，而取得操作则发生在队尾。显然，该结构其实是个Lock- Free 的队列。
+* 1.2 EntryList。EntryList 与ContentionList 逻辑上同属等待队列，ContentionList 会被线程并发访问，为了降低对 ContentionList 队尾的争用，而建立 EntryList。Owner 线程在 unlock 时会从 ContentionList 中迁移线程到 EntryList，并会指定 EntryList 中的某个线程（一般为 Head）为 Ready（OnDeck）线程。Owner 线程并不是把锁传递给 OnDeck 线程，只是把竞争锁的权利交给 OnDeck，OnDeck 线程需要重新竞争锁。这样做虽然牺牲了一定的公平性，但极大的提高了整体吞吐量，在 Hotspot 中把 OnDeck 的选择行为称之为“竞争切换”。
+
+OnDeck 线程获得锁后即变为 owner 线程，无法获得锁则会依然留在 EntryList 中，考虑到公平性，在 EntryList 中的位置不发生变化（依然在队头）。如果 Owner 线程被 wait 方法阻塞，则转移到 WaitSet 队列；如果在某个时刻被 notify/notifyAll 唤醒， 则再次转移到 EntryList。
