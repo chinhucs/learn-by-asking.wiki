@@ -95,3 +95,20 @@ learner 学习策略三种：
 优化：为了避免死循环，比如两个 proposer 一次提出一系列编号递增的提案。可以产生一个主 proposer，提案只能由主 proposer 负责提出。
 
 关于 paxos 算法的应用：chubby（分布式锁服务、GFS 中的 master 选举）
+
+### 简述 ZAB 集群数据同步的过程
+
+Zookeeper 中的事务都是有一个全局唯一的 ID 成为 zxid，zxid 由两部分组成：一部分为 leader 周期 epoch，另一部分为递增计数器。从算法的角度描述数据同步的过程：
+
+#### 第一阶段（准 leader 生成初始化事务集合）
+1. 对于准 leader，集群中的所有 followe r向准 leader 发送一个自己最后接受的事务的 epoch 值
+2. 然后当准 leader 收到集群中过半的 follower 发送的 epoch 值之后，在其中选出最大的 epoch 值，这边可以称为 e 值，并加 1 得到 e1，并将这个 e1 发送到集群中过半的 follower。
+3. 当 follower 收到准 leader 发送的 epoch 值后，与自己的 epoch 值比较。若小于，则将自己的 epoch 值更新为 e1，并向准 leader 发送ACK 消息，包括 epoch 值和历史事务集合。
+4. 当准 leader 收到 ACK 信息后会在所有的历史事务集合中选择其中的一个历史事务集合作为初始化事务集合，该历史事务集合满足其 zxid 最大。
+
+#### 第二阶段（数据同步）
+1. 然后就开始正式同步了，准 leader 会将 epoch 值与初始化事务集合发给集群中过半的 follower。leader 会为每一个 follower 分配一个队列，并将那些没有被各个 follower 同步的事务以 proposal 的形式发给各个 follower，并在后面追加 commit 消息，表示该事务已经被提交。
+2. 当 follower 收到后，会接受初始化事务集合里的事务，并执行，随后反馈给准 leader 表明自己已处理
+3. 准 leader 收到后给 follower 发送 commit 消息，follower 收到 commit 后提交事务，完成数据同步。
+
+注：在 Zookeeper 选举中，通过投票（内部投票与外部投票）。同步过程与上相似，但是会简单一些，因为选举得到的 leader 就是 zxid 最大的机器。若 zxid 一致则选取的是 myid 最大的机器。
