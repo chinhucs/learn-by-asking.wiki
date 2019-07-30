@@ -134,3 +134,17 @@ ACL 全称 Access Control，在分布式系统中非常重要。Zookeeper 中的
 * ADMIN(a)：管理权限，可以设置当前 node 的 permission
 
 如前所述，在 zookeeper 中提供了一种 pluggable 的 ACL 机制。具体来说，就是每种 scheme 对应于一种 ACL 机制，可以通过扩展 scheme 来扩展 ACL 的机制。在具体的实现中，每种 scheme 对应一种 AuthenticationProvider。每种 AuthenticationProvider 实现了当前机制下 authentication 的检查，通过了 authentication 的检查，然后再进行统一的 permission 检查，如此便实现了 ACL。所有的 AuthenticationProvider 都注册在 ProviderRegistry 中，新扩展的 AuthenticationProvider 可以通过配置注册到 ProviderRegistry 中去。
+
+### zookeeper 底层实现数据一致性
+
+主要通过事务日志以及数据快照来实现的。
+
+事务日志记录了对 zookeeper 的操作，以 zxid 命名，可以快速地定位到查询的事务。它还采用了磁盘预分配策略，未使用的部分写为 0，避免每次追加数据都需要磁盘 IO 为文件开辟新空间。其每个日志文件大小固定为 64M。
+
+数据快照：是 zookeeper 数据存储的另一个非常重要的机制。用来记录某一时刻 zookeeper 全部内存数据内容，将其写入到指定的磁盘文件中，也是使用 zxid 作为文件后缀名，但是它没有采用磁盘预分配的策略。因此数据快照文件在一定程度上反映了当前 zookeeper 的全量数据大小。
+
+对于每一次的客户端操作都写入日志文件，同时更新 zookeeper 的内存数据。当 zookeeper 进行了若干次（snapCount）操作之后，会将内存中的全量数据 dump 到本地文件，即数据快照。
+
+为了避免 zookeeper 中所有节点同时进行数据快照，zookeeper 采用过半随机的策略。开始快照时，首先关闭当前日志文件。重新创建一个新的日志文件。从内存中获取 zookeeper 的全量数据和校验数据，并序列化写入到本地磁盘文件，以本次写入的第一个事务的 zxid 为后缀。
+
+数据恢复时会加载最近 100 个快照文件。之所以是 100 个是可能最近的那个快照文件不能通过校验。则向前继续解析，直到第一个可以正确校验的快照文件截止。然后执行事务日志中的操作，此时即使不是最近一个快照文件，我们可以从快照文件中找到 zxid，便可以定位到具体事务文件从哪一个开始。
