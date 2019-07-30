@@ -112,3 +112,25 @@ Zookeeper 中的事务都是有一个全局唯一的 ID 成为 zxid，zxid 由�
 3. 准 leader 收到后给 follower 发送 commit 消息，follower 收到 commit 后提交事务，完成数据同步。
 
 注：在 Zookeeper 选举中，通过投票（内部投票与外部投票）。同步过程与上相似，但是会简单一些，因为选举得到的 leader 就是 zxid 最大的机器。若 zxid 一致则选取的是 myid 最大的机器。
+
+### 简述 zookeeper 中的 ACL
+
+ACL 全称 Access Control，在分布式系统中非常重要。Zookeeper 中的 ACL 由三部分组成：权限模式（Scheme）、授权对象（ID）、权限（Permission）。
+
+传统的文件系统中，ACL 分为两个维度，一个是属组，一个是权限，子目录/文件默认继承父目录的 ACL。而在 Zookeeper 中，node 的 ACL 是没有继承关系的，是独立控制的。Zookeeper 的 ACL，可以从三个维度来理解：一是 scheme; 二是 id; 三是 permission，通常表示为scheme:id:permissions, 下面从这三个方面分别来介绍：
+
+1. scheme：scheme 对应于采用哪种方案来进行权限管理，zookeeper 实现了一个 pluggable 的 ACL 方案，可以通过扩展 scheme，来扩展 ACL 的机制。zookeeper-3.4.4 缺省支持下面几种 scheme：
+* world：它下面只有一个 id，叫 anyone, world:anyone 代表任何人，zookeeper 中对所有人有权限的节点就是属于 world:anyone 的
+* auth：它不需要 id，只要是通过 authentication 的 user 都有权限（zookeeper 支持通过 kerberos 来进行 authencation，也支持 username/password 形式的 authentication）
+* digest：它对应的 id 为 username:BASE64（SHA1(password))，它需要先通过 username:password 形式的 authentication
+* ip：它对应的 id 为客户机的 ip 地址，设置的时候可以设置一个 ip 段，比如 ip:192.168.1.0/16，表示匹配前 16 个 bit 的 ip 段
+* super：在这种 scheme 情况下，对应的 id 拥有超级权限，可以做任何事（cdrwa）
+2. id：id 与 scheme 是紧密相关的
+3. permission：zookeeper 目前支持下面一些权限：
+* CREATE(c)：创建权限，可以在当前 node 下创建 child node
+* DELETE(d)：删除权限，可以删除当前的 node
+* READ(r)：读权限，可以获取当前 node 的数据，可以 list 当前 node 所有的 child nodes
+* WRITE(w)：写权限，可以向当前 node 写数据
+* ADMIN(a)：管理权限，可以设置当前 node 的 permission
+
+如前所述，在 zookeeper 中提供了一种 pluggable 的 ACL 机制。具体来说，就是每种 scheme 对应于一种 ACL 机制，可以通过扩展 scheme 来扩展 ACL 的机制。在具体的实现中，每种 scheme 对应一种 AuthenticationProvider。每种 AuthenticationProvider 实现了当前机制下 authentication 的检查，通过了 authentication 的检查，然后再进行统一的 permission 检查，如此便实现了 ACL。所有的 AuthenticationProvider 都注册在 ProviderRegistry 中，新扩展的 AuthenticationProvider 可以通过配置注册到 ProviderRegistry 中去。
