@@ -172,6 +172,8 @@ zookeeper 本身是集群，推荐配置不少于 3 个服务器。zookeeper 自
 
 ### 请说一下 zookeeper 中 leader 的选举算法，即 fastleaderelection 算法
 
+[zookeeper 的选举算法](https://www.cnblogs.com/leesf456/p/6107600.html)
+
 #### leader 的选举
 
 Leader 选举是保证分布式数据一致性的关键所在。当 Zookeeper 集群中的一台服务器出现以下两种情况之一时，需要进入 Leader 选举。
