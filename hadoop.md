@@ -49,3 +49,48 @@ Hadoop 以“管理者-工作者”模式运行。NameNode 就是管理者，它
 
 DataNode 以数据块作为容错单位，通常一个数据块会被复制到三个 DataNode 上去。一旦某个数据块访问失效，则去其他备份的机器上去读取。并且会把这个数据块再进行一次复制，以达到备份标准。
 也就是说，DataNode 不是在机器级别上进行备份，而是在数据块级别上进行备份，这样就大大节省了机器数量。
+
+### HDFS 是如何存储信息的，如果用户想 hdfs 写入数据，请讲一下整个写入的过程。
+
+HDFS 包括 NameNode、SecondaryNameNode、DataNode。
+
+其中 NameNode 节点维护整个文件系统的文件目录树、文件/目录的元信息以及文件数据块的索引信息。这些信息以两种形式存储：fsimage 和 editlog。fsimage 保存着某一时刻文件系统的文件目录树、文件/目录的元信息以及文件数据块索引，之后的修改保存在 editlog 中。注意与 DataNode 节点相关的信息并不保存在 NameNode 节点的本地文件系统中，而是系统启动时，通过 DataNode 启动时的上报来更新 NameNode 上的映射表。
+
+SecondaryNameNode：定期合并 fsimage 与 editlog，不记录任何 HDFS 的实时变化。
+
+DataNode：DataNode 启动时，每个 DataNode 对本地磁盘进行扫描，将本 DataNode 上保存的 block 信息汇报给 NameNode，NameNode 将接收到的 block 信息以及该 block 所在的 DataNode 信息等保存在内存中。DataNode 启动后向 NameNode 注册，通过后周期性（1 小时）地向 NameNode 上报所有地块信息。
+
+#### 写入的过程
+1. 首先客户端通过 DistributedFileSystem 对象调用 create 方法创建文件。这时 DistributedFileSystem 会创建一个 DFSOutPutStream，通过 RPC 调用让 NameNode 执行同名方法，在文件系统的命名空间中创建一个文件，并记录创建操作到 editlog 中，此时文件还没有相应的数据块。
+2. 在创建文件时，NameNode 会检查这个文件是否存在以及客户端是否拥有对该文件的权限。若检查通过，NameNode 会为新创建的文件记录一条记录，否则向客户端抛出异常。
+3. 远程同名 create 方法执行结束后，DistributedFileSystem 会向客户端返回一个封装了 DFSOutputStream 的 FSDataOutputStream 对象，客户端可以开始写入数据。
+4. 由于此时只是创建一个空的文件，客户端通过调用 addBlock 方法向 NameNode 申请数据块，返回一个 locatedBlock 对象，里面的 locs 数组包含了数据块及其副本的信息。
+5. 客户端通过 DFSOutputStream 与 DataNode 建立数据流管道。
+6. 客户端在写之前会将数据分成一个个数据包，放入数据队列中，发往数据流管道。
+7. 数据包会写入管道中的第一个 DataNode，第一个 DataNode 将数据写入第二个，依次类推。当数据包写入第一个 DataNode 后，会从数据队列中删除，加入到确认队列中。
+8. 同时也维护一个确认队列，当收到了所有的 DataNode 的写成功的确认信息，则在确认队列中将该数据包删除。
+9. 当数据块写满后，会通过 blockReceive 方法向 NameNode 提交已经写完的数据块。若此时数据队列中还有数据未写完，则继续通过 addBlock 方法向 NameNode 申请数据块，继续上述步骤。
+10. 当全部写完之后，通过 complete 方法通知 NameNode 节点关闭文件，完成数据的写入。
+
+细节：打开一个 DFSOutputStream 流，Client 会写数据流到内部的一个缓冲区中，然后数据被分解成多个 packet，每个 packet 大小为 64K 字节，每个 packet 又由一组 chunk 和这组 chunk 对应的 checkSum 数据组成，默认 chunk 大小为 512 字节，每个 checkSum 是对 512 字节数据计算的校验和数据。
+
+当 Client 写入的字节流数据达到一个 packet 的长度，这个 packet 会被构建出来，然后会被放入到队列 dataQueue 中，接着 DataStreamer 线程会不断地从 dataQueue 队列中取出 packet，复制发送到 pipeline 中的第一个 DataNode 上，并将该 packet 从 dataQueue 队列中移到 ackQueue 队列中。ResponseProcessor 线程接收从 DataNode 发送过来的 ack。如果是一个成功的 ack，表示复制 pipeline 中的所有 DataNode 都已经接收到这个 packet，ResponseProcessor 线程将 packet 从队列 ackQueue 中删除。
+
+在发送的过程中，如果发生错误，所有未完成的 packet 都会从 ackQueue 队列中移除掉，然后重新创建一个新的 pipeline，排除掉失败的那些 DataNode 节点，接着 DataSteamer 线程继续从 dataQueue 队列中发送 packet。
+
+### 在向 HDFS 中写数据的时候，当写某一个副本的时候出错怎么处理？
+1. 首先会关闭管道。
+2. 将已经发送到管道中但是没有收到确认的数据包重新写回数据队列，这样无论哪个节点发生故障，都不会发生数据丢失。这个过程是在确认队列中将未收到确认的数据包删除，写回到数据队列。
+3. 然后当前正常工作的数据节点将会被赋予一个新的版本号（利用 namenode 中租约的信息可以获得最新的时间戳版本），这样故障节点恢复后由于版本信息不对，故障 DataNode 恢复后会被删除。
+4. 在当前正常的 datanode 中根据租约信息选择一个主 DataNode，并与其他正常 DataNode 通信，获取每个 DataNode 当前数据块的大小，从中选择一个最小值，将每个正常的 DataNode 同步到该大小。然后重新建立管道。
+5. 在管线中删除故障节点，并把数据写入管线中剩下的正常的 DataNode，即新的管道。
+6. 当文件关闭后，namenode 发现副本数量不足时会在另一个节点上创建一个新的副本。
+
+### HDFS 的读流程。
+1. 客户端通过 FileSystem.open() 方法打开想要读取的文件，其实是 DistributedFileSystem 通过 RPC 与 NameNode 通信打开文件。创建输入流 FSDataInputStream 给客户端。客户端利用这个输入流读取数据。
+2. 客户端在读数据时，首先调用 getBlockLocations() 方法，通过 RPC 调用与 NameNode 通信，获取文件起始块的位置，包括其副本的节点信息，这些信息根据与客户端的距离进行了简单的排序（排序主要是通过两个节点间的带宽）。
+3. 客户端通过输入流的 read() 方法在相应的 DataNode 上读取数据。当到达块的末端时，DFSInputStream 会关闭和数据节点的连接，再次通过 getBlockLocations() 方法获取下一个数据块的节点信息。
+4. 读取结束后通过 close() 方法关闭输入流。
+5. 在读数据的过程中如果某个数据块被客户端读取，则向相应的 DataNode 发送 sucess 反馈。每个 DataNode 有一个数据块扫描器，会周期性校验该 DataNode 上数据块是否正常。客户端读取数据后如果没错，则会向 DataNode 发送 sucess 的反馈，这样数据块扫描器扫描该数据块则可以跳过，提高效率。
+
+读过程发生错误：当读过程中节点出现故障，客户端会尝试从其他数据节点读取信息，同时记住故障节点，并通过 reportBadBlock() 方法上报给 NameNode。
