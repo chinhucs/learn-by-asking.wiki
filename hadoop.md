@@ -31,3 +31,21 @@ fsimage 包含 Hadoop 文件系统中的所有目录和文件 idnode 的序列�
 7. Edit.new 文件更名为 edit 文件。
 
 注：由此可知 namenode 与 secondarynamenode 有着相似的内存需求，因为 secondarynamenode 也会将 fsimage 载入内存，因此 secondarynamenode 需要运行在一台专门机器上。
+
+### 讲一下 HDFS 是如何容错的
+
+HDFS 会把一个很大的文件分块（与传统的文件系统类似），存放在不同的 DataNode 上。不过这个块是个逻辑概念，比较大，默认是 64M。
+Hadoop 以“管理者-工作者”模式运行。NameNode 就是管理者，它保存了文件系统中所有文件以及目录信息。也记录了每个文件的分块信息。但这些分块具体在哪些机器上存储则由 DataNode 自己上报。
+
+容错分为两种，NameNode 容错和 DataNode 容错
+
+#### NameNode的容错：
+
+所有的文件访问都要通过 NameNode 来进行，所以 NameNode 至关重要。一旦 NameNode 发生毁坏，则整个系统都不可用。HDFS 提供了两种容错机制来保证 NameNode 的可用性：
+1. 第一种方法是把文件元数据写入 NFS，备份在另一台机器上。备份操作是同步的，原子的。
+2. 第二种方法是运行辅助的 NameNode，不过这个 NameNode 并不提供服务，它只是把操作日志 Merge 到 Metadata 中，但是如果主 NameNode 失效，总是有一部分数据来不及 Merge，会造成数据丢失。所以一般的做法还是把 NFS 中备份的数据拷贝到这个 NameNode，并作为主 NameNode 运行。
+
+#### DataNode容错：
+
+DataNode 以数据块作为容错单位，通常一个数据块会被复制到三个 DataNode 上去。一旦某个数据块访问失效，则去其他备份的机器上去读取。并且会把这个数据块再进行一次复制，以达到备份标准。
+也就是说，DataNode 不是在机器级别上进行备份，而是在数据块级别上进行备份，这样就大大节省了机器数量。
