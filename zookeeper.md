@@ -2,7 +2,7 @@
 
 ### 简述 ZAB 协议以及 zookeeper
 
-ZAB 协议：ZAB 是为 zookeeper 设计的原子广播协议，借鉴 Paxos 算法，是一种分布式一致性算法，保证 zookeeper 集群中数据最终一致性。ZAB 协议只允许有一个主进程接受客户事务请求并处理，即 leader。当 leader 收到请求后，将事务请求转化成事务 proposal，由于 leader 为每一个 follower 创建一个队列，并把该事务放入响应队列中，保证事务的顺序性。之后在队列中顺序地向 follower 广播该提案。follower 接收到提案后，以事务的形式写入本地日志中，并向 leader 发送 ack。leader 会等待其他 follower 的回复，当超过半数的 follower 向 leader 发送回复，leader 会向其他节点发送 commit 消息，同时 leader 提交该事务。
+ZAB 协议：ZAB（Zookeeper Atomic Broadcast） 是为 zookeeper 设计的原子广播协议，借鉴 Paxos 算法，是一种分布式一致性算法，保证 zookeeper 集群中数据最终一致性。ZAB 协议只允许有一个主进程接受客户事务请求并处理，即 leader。当 leader 收到请求后，将事务请求转化成事务 proposal，由于 leader 为每一个 follower 创建一个队列，并把该事务放入响应队列中，保证事务的顺序性。之后在队列中顺序地向 follower 广播该提案。follower 接收到提案后，以事务的形式写入本地日志中，并向 leader 发送 ack。leader 会等待其他 follower 的回复，当超过半数的 follower 向 leader 发送回复，leader 会向其他节点发送 commit 消息，同时 leader 提交该事务。
 
 ZAB 有两种模式：故障恢复模式以及消息广播模式。
 
