@@ -243,3 +243,8 @@ master 选举：临时节点。如果通过关系型数据库的话，当 master
 在 yarn 框架的 resourcemanager 中利用 zookeeper 节点的 ACL 权限信息实现。
 
 假设 yarn 在集群中有两个 resourcemanager，不同的 resourcemanager 之间是通过竞争创建锁节点实现准备状态的确定。假设当前有两个 resourcemanager：m1, m2。当前 m1 为 active，若此时其假死，zookeeper 将会把 m1 的锁节点删除。m2 成为 active，并创建自己的锁节点。在创建锁节点时必须携带自己的 ACL 信息。当 m1 恢复之后，发现当前锁节点不是自己创建的锁节点，将自己转化为 standby 状态。
+
+### 讲一下 zookeeper 如何保证数据的一致性
+
+1. 保证数据一致性有两种情况：第一重新选取 leader 之后的数据同步；第二 leader 处理完事务请求后与 follower 保持数据同步
+2. 首先分三个角色，事务请求全部由 leader 处理。当 leader 收到请求后，将请求事务转化为事务 proposal，由于 leader 会为每一个 follower 创建一个队列，将该事务放入响应队列，保证事务的顺序性。之后会向队列中顺序向其他节点广播该提案，follower 收到后会将其以事务的形式写入本地日志中，并向 leader 发送反馈 ack。leader 会等待其他 follower 的回复，当收到一半以上的 follower 响应时，leader 会向其他节点发送 commit 消息，同时 leader 提交该提案。
