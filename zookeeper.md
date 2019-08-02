@@ -1,5 +1,13 @@
 ### 直接看知识点，未免感觉枯燥，通过提出一系列问题，然后去搜索、思考，然后得到解答，或许更有意思。
 
+有几篇关于 zookeeper 的文章不错，放一下原作者的文章链接：
+1. [Zookeeper系列（1）--分布式一致性理论，CAP，BASE理论](https://blog.csdn.net/u013679744/article/details/78674779)
+2. [Zookeeper系列（2）--2PC、3PC及其应用](https://blog.csdn.net/u013679744/article/details/79188945)
+3. [Zookeeper系列（3）--Paxos算法的原理及过程透彻理解](https://blog.csdn.net/u013679744/article/details/79222103)
+4. [Zookeeper系列（4）--ZK概述，数据模型，节点特性，Watcher机制、ACL及数据存储](https://blog.csdn.net/u013679744/article/details/79230418)
+5. [Zookeeper系列（5）--ZAB协议，消息广播，崩溃恢复，数据同步](https://blog.csdn.net/u013679744/article/details/79240249)
+6. [Zookeeper系列（6）-- Zookeeper的典型应用场景](https://blog.csdn.net/u013679744/article/details/79371022)
+
 ### 简述 ZAB 协议以及 zookeeper
 
 ZAB 协议：ZAB（Zookeeper Atomic Broadcast） 是为 zookeeper 设计的原子广播协议，借鉴 Paxos 算法，是一种分布式一致性算法，保证 zookeeper 集群中数据最终一致性。ZAB 协议只允许有一个主进程接受客户事务请求并处理，即 leader。当 leader 收到请求后，将事务请求转化成事务 proposal，由于 leader 为每一个 follower 创建一个队列，并把该事务放入响应队列中，保证事务的顺序性。之后在队列中顺序地向 follower 广播该提案。follower 接收到提案后，以事务的形式写入本地日志中，并向 leader 发送 ack。leader 会等待其他 follower 的回复，当超过半数的 follower 向 leader 发送回复，leader 会向其他节点发送 commit 消息，同时 leader 提交该事务。
