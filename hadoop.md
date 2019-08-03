@@ -10,6 +10,24 @@
 
 HDFS 不同角色之间的通信方式有三种：RPC、HTTP、Socket
 
+### HDFS 中在 ClientProtocol 中出现的基本概念的抽象
+
+#### 与数据块相关：
+
+数据块：在 HDFS 中抽象为 Block，包含三个成员变量：blockid，numbytes（文件数据大小），generationStamp（数据块版本号，每次对数据块的修改，版本号都会修改，用于数据一致性检查，具有相同 blockid 但版本号不同的数据块至少有一个是无效的，需要删除）。数据块的名字为 blk_<blockid>。
+
+LocatedBlock：已经确定了存储位置的数据块。成员变量有：Block、数据块所在节点信息 locs、数据块在对应文件中的偏移量。Locs 是一个类型为 DataNodeInfo 的数组，包含了所有可用的数据块位置。
+
+LocaledBlocks：可用于依次定位多个数据块，包含一系列的 LocatedBlock 对象。
+
+BlockLocalPathInfo：用于 HDFS 数据块本地读优化。当数据块与客户端位于同一台机器时，不通过数据节点读数据，而是直接本地读。
+
+#### 与 DataNode 相关：
+
+DataNodeID：用于在集群中唯一确定某一数据节点。可以从中获得数据节点的主机地址。
+
+DataNodeInfo：提供附加状态信息，包括容量、已使用容量、剩余容量、数据节点在集群中的位置、数据节点状态等信息。
+
 ### Fsimage 与 EditLog？
 
 HDFS 中的 NameNode 被称为元数据节点，DataNode 被称为数据节点。NameNode 维护了文件与数据块的映射表以及数据块与数据节点的映射表，而真正的数据是存储在 DataNode 上。对于 NameNode 如何存储这些信息，它维护两个文件，一个是 fsimage，一个是 editlog。
