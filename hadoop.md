@@ -140,3 +140,9 @@ Hadoop 中默认的调度器 FIFO，它先按照作业的优先级高低，再�
 yarn 主要由 ResourceManager、NodeManager、ApplicationMaster 构成。
 
 yarn 总体上仍然是 Master/Slave 结构，在整个资源管理框架中，ResourceManager 为 Master，NodeManager 为 Slave，ResourceManager 负责对各个 NodeManager 上的资源进行统一管理和调度。当用户提交一个应用程序时，需要提供一个用以跟踪和管理这个应用程序的 ApplicationMaster，它负责向 ResourceManager 申请资源，并要求 NodeManager 启动可以占用一定资源的任务。由于不同的 ApplicationMaster 被分布到不同的节点上，因此它们之间不会相互影响。
+
+### HDFS 常用工具
+
+1. dfsadmin 工具：查看 hdfs 状态信息或者在 hdfs 上执行管理操作。以 hdfs dfsadmin 形式调用，且需要超级用户权限。
+2. fsck 工具：hadoop 提供 fsck 工具来检查 hdfs 中文件的健康状况。该工具会查找那些在所有 dataNode 中均缺失的块以及过少或过多副本的块。
+3. 均衡器：随着时间的推移，各个 dataNode 上的块分布会越来越不均衡。不均衡的块会降低 MapReduce 的性能，导致部分 dataNode 相对更加繁忙，所以应该避免这种情况。均衡器程序是一个 hadoop 守护进程，它将块从忙碌的 dataNode 移到相对空闲的 dataNode，从而重新分配块。
