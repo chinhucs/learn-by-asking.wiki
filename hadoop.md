@@ -28,6 +28,12 @@ DataNodeID：用于在集群中唯一确定某一数据节点。可以从中获�
 
 DataNodeInfo：提供附加状态信息，包括容量、已使用容量、剩余容量、数据节点在集群中的位置、数据节点状态等信息。
 
+### HDFS ClientProtocol 接口
+
+客户端与名字节点的通信协议定义在这个接口中。主要有两种：与 Hadoop 文件系统相关；一种与查询、设置 HDFS 状态等相关。
+* 与 Hadoop 文件系统相关：ClientProtocol 接口中定义的与元数据相关的方法与 Hadoop 抽象文件系统中定义的方法有对应的关系。
+* 客户端读数据时涉及的操作较少，主要包括 getBlockLocations（返回 LocatedBlocks 对象）和 reportBadBlocks 两个方法。写数据涉及方法较多，用于打开文件的 create、append、用于追加数据块的 addBlock 方法、abandonBlock 方法、持久化数据的方法 fsync、关闭文件的方法 complete、租约相关的方法。
+
 ### Fsimage 与 EditLog？
 
 HDFS 中的 NameNode 被称为元数据节点，DataNode 被称为数据节点。NameNode 维护了文件与数据块的映射表以及数据块与数据节点的映射表，而真正的数据是存储在 DataNode 上。对于 NameNode 如何存储这些信息，它维护两个文件，一个是 fsimage，一个是 editlog。
