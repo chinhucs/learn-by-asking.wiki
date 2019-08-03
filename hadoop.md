@@ -34,6 +34,62 @@ DataNodeInfo：提供附加状态信息，包括容量、已使用容量、剩�
 * 与 Hadoop 文件系统相关：ClientProtocol 接口中定义的与元数据相关的方法与 Hadoop 抽象文件系统中定义的方法有对应的关系。
 * 客户端读数据时涉及的操作较少，主要包括 getBlockLocations（返回 LocatedBlocks 对象）和 reportBadBlocks 两个方法。写数据涉及方法较多，用于打开文件的 create、append、用于追加数据块的 addBlock 方法、abandonBlock 方法、持久化数据的方法 fsync、关闭文件的方法 complete、租约相关的方法。
 
+### HDFS ClientDataNodeProtocol 接口
+
+该接口只有三个方法：recoverBlock(), getBlockInfo(), getBlockLocalInfo()
+
+recoverBlock()：用于客户端在向数据块写入数据的过程中，如果某个副本所在数据节点出现错误，调用此方法。从正常的数据节点中找到恢复点，然后才能继续输出数据。
+
+### HDFS DataNodeProtocol 接口
+
+数据节点与名字节点之间的通信，数据节点是客户端，名字节点是服务器端。
+
+NameNode 维护整个文件系统的文件目录树以及文件对应的数据块信息，这些存于 NameNode 的本地文件系统中。而数据块所在的数据节点信息是在 NameNode 每次启动时重建的。DataNode 在启动后需要向 NameNode 汇报自己当前存储的数据块信息，后续工作过程也会不断向 NameNode 更新数据块信息。
+
+#### 1. 基础类：DataNodeRegistration 类 和 NameSpaceInfo 类
+
+DataNodeID 唯一确定集群中的 DataNode。DataNodeRegistration 类继承自 DataNodeID，同时增加了成员变量 StorageInfo。StorageInfo 是一个类，记录的是整个 HDFS 集群的信息，和数据节点无关。StorageInfo 包括三个成员变量：layoutVersion（从 storage 文件中读出，是 HDFS 文件结构布局）、namespaceID（存储的 namespace id）、cTime（创建的时间戳）。
+
+NameSpaceInfo 继承自 StorageInfo，增加了系统升级前的版本检测的成员变量 distributedUpgradeVersion 以及系统架构的版本号 subversion。
+
+#### 2. 握手、注册以及数据块上报和心跳
+
+DataNode 启动后过程：握手--注册--上报数据块信息--心跳。过程详解如下：
+
+DataNode 启动时，会先通过 versionRequest 无参数方法向 NameNode 进行握手，该方法返回一个 NameSpaceInfo 对象，检查 DataNode 与 NameNode 的构建版本号是否一致，如不同则 DataNode 节点退出。构建版本号即 HDFS 版本号是否一致。
+
+握手之后，DataNode 会向 NameNode 进行注册，通过 DataNodeProtocol.register() 方法。输入参数是一个 DataNodeRegistration，同时返回一个 DataNodeRegistration，便于 DataNode 后续逻辑处理。DataNodeRegistration 可以用于检查数据节点标志 DataNodeID 和存储系统信息 storageInfo，检查是否属于同一个 HDFS 集群。
+
+注册之后，DataNode 通过 blockReport 方法汇报其所拥有的数据块信息，两个参数，第一个参数为 DataNodeRegistration，第二个是一个长整型数据，包含块的对象，而不是 Block 数组。若为 Block 数组，NameNode 接收到后需创建大量 Block 对象。Block 对象有三个长整型成员变量，可以把它们放在一个长整型数组中，这样 NameNode 就不需要创建大量 Block 对象，减少 NameNode 的负担。blockReport 方法返回一个 DataNodeCommand 对象，其携带名字节点的指令。名字节点就是通过 DataNodeCommand 对象在 NameNode 与 DataNode 之间传递命令，是所有名字节点对数据节点指令的基类。
+
+上报之后，DataNode 通过 sendHeartBeat 方法与 NameNode 通过心跳进行通信，携带自身信息的 DataNodeRegistration 对象以及当前 DataNode 的状态，返回一个 DataNodeCommand 对象。
+
+#### 3. 与数据块操作相关的方法
+
+reportBadBlock() 方法。数据块存储在数据节点上，可能由于各种原因导致数据块损坏，HDFS 使用循环冗余校验进行错误检验。reportBadBlock() 上报的是一组 LocatedBlocks 对象，其包括了 block 及其位置信息。名字节点收到后根据其删除错误的数据块。
+
+blockReceived() 方法。该方法向 NameNode 报告已经完整地接受的一些数据块。接受的数据源既可以是 HDFS 客户端也可以是其他 DataNode。第一个参数是标识了数据节点的 DataNodeRegistration 对象，第二个参数是 Block 数组。blockReceived() 方法可以一次上报多个已经完整接受的数据块。在正常的数据块写入的过程中，数据节点只需要使用 blockReceived() 方法向 NameNode 确认数据块的接受情况，不涉及其他接口，是比较忙的一个 DataNodeProtocol 方法。在数据写入的过程中，会向名字节点上报正在写状态的数据块状态，以帮助名字节点进行租约恢复。
+
+### HDFS InterDataNodeProtocol 接口
+
+数据节点与数据节点之间的接口，通过这个接口进行数据块恢复，保证数据的一致性。
+
+### HDFS NameNodeProtocol 接口
+
+调用者有两个，一个是 SecondaryNameNode，一个是均衡器。
+
+1. 均衡器使用 NameNodeProtocol 中的 getBlocks() 方法和 getBlocksKey() 方法
+
+getBlocks() 可以获取一个数据节点上的一系列的数据块及其位置信息，均衡器根据这些信息将数据块从该节点移动到其他节点，以平衡各个数据节点数据块数量。
+
+2. SecondaryNameNode：
+
+getEditLogsize() 获得编辑日志文件的大小，如果很小，则不需要合并。
+
+第二命名节点通过 rollEditLog 通知命名节点开始一个合并操作。此时 NameNode 停止 editLog 的使用并创建一个新的 editLog，SecondaryNameNode 通过 HTTP 的流式接口获取待合并的 fsimage 和 editlog 之后进行合并，合并之后 SecondaryNameNode 通过 HTTP 并上传元数据镜像。合并结束后，远程无参的 rollFsImage() 方法被调用，NameNode 进行一些必要的处理完成合并。
+
+NameNode 有内建的 HTTP 服务器，当需要下载 fsimage 和 editlog 时，SecondaryNameNode 使用内建的 HTTP 服务器的 get 操作获取数据。合并完成后通知 NameNode，NameNode 以 get 的方式从 SecondaryName 下载新的 fsimage。
+
 ### Fsimage 与 EditLog？
 
 HDFS 中的 NameNode 被称为元数据节点，DataNode 被称为数据节点。NameNode 维护了文件与数据块的映射表以及数据块与数据节点的映射表，而真正的数据是存储在 DataNode 上。对于 NameNode 如何存储这些信息，它维护两个文件，一个是 fsimage，一个是 editlog。
