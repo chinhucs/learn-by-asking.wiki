@@ -134,3 +134,9 @@ Hadoop 中默认的调度器 FIFO，它先按照作业的优先级高低，再�
 计算能力调度和公平调度有点类似，公平调度策略是以作业池为单位分配任务槽，而计算能力调度是以队列为单位分配 tasktracker（集群中一个节点），这种调度策略配置了多个队列，每个队列配置了最小额度的 tasktracker 数量，同公平调度策略类似，当一个队列有空闲的 tasktracker 时，调度器会将空闲的分配给其他的队列，当有空闲的 tasktracker 时，由于这时候可能有多个队列没有得到最小额度的 tasktracker 而又在申请新的，空闲的 tasktracker 会被优先分配到最饥饿的队列中去，如何衡量饥饿程度呢？可以通过计算队列中正在运行的任务数与其分得的计算资源之间的比值是否最低来判断的，越低说明饥饿程度越高。
 
 计算能力调度策略是以队列的方式组织作业的，所以一个用户的作业可能在多个队列中，如果不对用户做一定的限制，很可能出现在多个用户之间出现严重不公平的现象。所以在选中新作业运行时候，还需要考虑作业所属的用户是否超过了资源的限制，如果超过，作业不会被选中。对于在同一个队列中，这种策略使用的是基于优先级的 FIFO 策略，但是不会抢占。
+
+### 介绍 yarn 框架
+
+yarn 主要由 ResourceManager、NodeManager、ApplicationMaster 构成。
+
+yarn 总体上仍然是 Master/Slave 结构，在整个资源管理框架中，ResourceManager 为 Master，NodeManager 为 Slave，ResourceManager 负责对各个 NodeManager 上的资源进行统一管理和调度。当用户提交一个应用程序时，需要提供一个用以跟踪和管理这个应用程序的 ApplicationMaster，它负责向 ResourceManager 申请资源，并要求 NodeManager 启动可以占用一定资源的任务。由于不同的 ApplicationMaster 被分布到不同的节点上，因此它们之间不会相互影响。
