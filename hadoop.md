@@ -395,6 +395,24 @@ hdfs 的一个数据块一定属于一个文件；
 1. map task 的个数 = 输入文件总大小（totalSize）/分片尺寸(splitSize)。也就是说分片尺寸越大，map task 的个数就越少 => 系统执行的开销越小，系统管理分片的开销越小。
 2. 网络传输开销，如果分片太大以至于一个分片要跨越多个 HDFS 块，则一个 map 任务必须要由多个块通过网络传输，所以分片大小的上限是 HDFS 块的大小。所以，map 任务时的分片大小设置为 HDFS 块的大小是最佳选择。
 
+输入切片抽象为 InputSplit，包含一个以字节为单位的长度和一组存储位置，用于 MapReduce 系统，将 map 任务尽量放在切片附近。切片大小用来排序，优先处理最大的切片。切片不需要直接处理，而是 InputFormat 创建。客户端通过 getSplits() 计算切片，Map 任务将切片传给 InputFormat 的 getRecordReader，RecordReader 将记录转化为 kv 对传给 map 任务。
+
+在 InputFormat.getInputSplit() 中计算切片信息的过程为：
+1. 通过 listStatus() 获取输入文件列表 files，其中会遍历输入目录的子目录，并过滤掉部分文件，如文件_SUCCESS
+2. 获取所有的文件大小 totalSize
+3. goalSize = totalSize / numMaps，numMaps 是用户指定的 map 数量
+4. files 中取出一个文件 file
+5. 计算 splitSize。splitSize = max(minSplitSize, min(file.blockSize, goalSize))，其中 minSplitSize 是允许的最小切片大小，默认为 1B
+6. 后面根据 splitSize 大小将 file 切片。在切片的时候，如果剩余的大小不大于 splitSize * 1.1，且大于 0B 的时候，会将该区域整个作为一个切片。这样做是为了放置一个 mapper 处理的数据太小
+7. 将 file 的切片加入到 splits 中
+8. 返回步骤 4，知道将 files 遍历完
+9. 结束，返回 splits
+
+### 如何避免切片？
+
+1 将切片的最小值设置成大于文件的大小
+2. 使用 FileInputFormat 的具体子类，重写 isSplitable() 方法，把返回值设置成 FALSE
+
 ### HDFS NameNode 的 HA 的实现？
 
 HA 的 NameNode 主要分为共享 editLog 机制和 ZKFC 对 NameNode 状态的控制。
