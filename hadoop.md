@@ -316,3 +316,29 @@ FSDataSet 还包含删除数据块的方法：unfinalize() 方法和 invalidate(
 然后会创建线程组和 DataXceiverServer 服务器，并将线程组的线程设置为守护线程。DataXceiverServer 类是 DataNode 的辅助类，它最主要是用来实现客户端或其他 DataNode 与当前节点通信，接收/发送数据块由 DataXceiver 对象处理。DataXceiverServer 有一个标志位 shouldrun，DataXceiverServer 中主要有两个方法，一个是 run() 方法，一个是 kill() 方法。其中 run() 方法，方法内部通过 while (shouldrun) 实现了 accept 循环，accept 会阻塞等待客户端的连接。kill() 方法用于关闭监听的 socket，首先将 shouldrun 标志位置为 false，然后关闭 socket 并通过循环关闭已经打开的被 DataXceiver 对象使用的 socket。当有请求时会创建一个新的线程，即 DataXceiver 对象。DataXceiverServer 是为一客户一线程的方式。DataXceiverServer 只处理客户端的连接请求，对于实际的请求处理和数据交换由 DataXceiver 对象处理，DataXceiver 对象拥有自己独立的线程，该 DataXceiver 对象和其拥有的线程只处理一个客户端请求。
 
 DataXceiver 实现了 Runnable 接口，在 run() 方法中首先创建输入流，然后检查版本号，再检查是否超出数据节点的能力，然后读入请求码，通过 switch 根据请求码调用响应的方法（结合读请求帧和写请求帧）。比如请求帧中的操作码为 81，则为读请求，调用 DataXceiver.readBlock() 方法。DataXceiver 中还有 copyBlock() 方法与 replaceBlock() 方法。
+
+### HDFS 写入过程的几种可能？
+1. Client 崩溃
+2. DataNode 故障
+3. NameNode 故障
+
+### HDFS 写入过程中客户端崩溃怎么处理（租约恢复）？
+
+租约恢复：在 client 可以写一个 HDFS 文件之前，它必须维护一个租约(lease)，它本质上是一个锁。这确保了 single-write 语义，client 必须要预定的时间间隔内对租约进行 renew 才能保持写的操作，如果这个租约没有被 renew 或者拿着这个租约的 client 死了，租约就会过期，如果这发生了，HDFS 将会代表 client 关闭这个文件并且释放租约，这样其他的 client 就能够写这个文件了，这个过程被称为租约恢复。
+
+客户端崩溃时，便不可以周期性的更换租约，此时 NameNode 便可以感知到。当数据写入过程中，客户端异常退出时，同一数据块的不同副本可能存在不一致的状态，选择某一个副本作为主数据节点，协调其他数据节点，将该数据块恢复到它们中的最小长度。数据块恢复配合租约恢复时 HDFS 中故障恢复的重要机制。
+
+lease recovery 算法：
+1. NameNode 查找 lease 信息
+2. 对于该客户端 lease 中的每个文件 f，令 b 为 f 的最后一个 block，作如下操作：
+ 1. 获取 b 所在的 DataNode 列表
+ 2. 令其中一个 DataNode 作为 primaryDataNode p
+ 3. p 从 NameNode 获取最新的时间戳
+ 4. p 从每个 DataNode 获取 block 信息
+ 5. p 集散最小的 block 长度
+ 6. p 计算最小的 block 长度和最新的时间戳来更新具有有效时间戳的 DataNode
+ 7. p 通知 NameNode 更新结果
+ 8. NameNode 更新 BlockInfo
+ 9. NameNode 从 lease 中删除 f，如果此时该 lease 中所有文件都已被删除，将删除该 lease
+ 10. NameNode 提交修改的 editLog
+ 11. 当客户端恢复后，重新与 NameNode 通信，此时 NameNode 租约已删除，客户端会以 append 的方式继续写入过程
