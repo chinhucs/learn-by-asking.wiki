@@ -306,3 +306,13 @@ FSDataSet 中比较重要的方法是写入数据块和提交数据块。FSDataS
 5. 和 writeToBlock 对应的是 finalizeBlock，写入完成后会调用 finalizeBlock 方法提交数据块，提交到 FSDataSet，不同于 blockReveive() 方法。首先将数据文件和校验文件移动到 current 目录下，同时将信息保存在 volumMap 中并删除在 ongoingCreates 中的信息。
 
 FSDataSet 还包含删除数据块的方法：unfinalize() 方法和 invalidate() 方法，用于删除复制不成功的数据块以及已经提交的数据块。invalidate() 方法通过线程池实现异步删除。
+
+### DataNode 流式接口的实现
+
+数据节点通过 DataStorage 和 FSDataSet 将数据块的存储抽象为对象上的服务，流式接口就是建立在这个服务之上。HDFS 是通过基于 TCP 流的方式实现数据访问接口，实现文件的读写。
+
+数据节点在启动时会调用 DataNode.startDataNode() 方法，其中会在 DataNode 中创建 serverSocket 对象并绑定到监听地址的监听端口上，然后创建线程组和 DataXceiverServer 服务器对象并将 serverSocket 对象以参数传入。
+
+然后会创建线程组和 DataXceiverServer 服务器，并将线程组的线程设置为守护线程。DataXceiverServer 类是 DataNode 的辅助类，它最主要是用来实现客户端或其他 DataNode 与当前节点通信，接收/发送数据块由 DataXceiver 对象处理。DataXceiverServer 有一个标志位 shouldrun，DataXceiverServer 中主要有两个方法，一个是 run() 方法，一个是 kill() 方法。其中 run() 方法，方法内部通过 while (shouldrun) 实现了 accept 循环，accept 会阻塞等待客户端的连接。kill() 方法用于关闭监听的 socket，首先将 shouldrun 标志位置为 false，然后关闭 socket 并通过循环关闭已经打开的被 DataXceiver 对象使用的 socket。当有请求时会创建一个新的线程，即 DataXceiver 对象。DataXceiverServer 是为一客户一线程的方式。DataXceiverServer 只处理客户端的连接请求，对于实际的请求处理和数据交换由 DataXceiver 对象处理，DataXceiver 对象拥有自己独立的线程，该 DataXceiver 对象和其拥有的线程只处理一个客户端请求。
+
+DataXceiver 实现了 Runnable 接口，在 run() 方法中首先创建输入流，然后检查版本号，再检查是否超出数据节点的能力，然后读入请求码，通过 switch 根据请求码调用响应的方法（结合读请求帧和写请求帧）。比如请求帧中的操作码为 81，则为读请求，调用 DataXceiver.readBlock() 方法。DataXceiver 中还有 copyBlock() 方法与 replaceBlock() 方法。
