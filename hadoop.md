@@ -436,3 +436,15 @@ HA 的 NameNode 主要分为共享 editLog 机制和 ZKFC 对 NameNode 状态的
 * 选出的多余副本块的处理（由名字节点在多个副本中选择得到），有两个原则：
     * 数据块副本的放置规则
     * 尽量删除剩余空间小的节点
+
+### HDFS 如何添加和撤销数据节点？
+
+在 HDFS 中提供了 dfs.hosts（又称为 include 文件）文件和 dfs.excluede 文件，对连接到 NameNode 的数据节点进行管理。include 和 exclude 保存在 FSNameSystem 中的 hostsReader 中。
+
+Include 文件：对连接到 NameNode 的数据节点进行管理，指定了可以连接到 NameNode 的数据节点列表。
+
+Excluede 文件：指定不能连接到 NameNode 的数据节点列表
+
+添加数据节点：需要在 Include 中添加相应的记录，并通过 dfsadmin 工具的 refreshnodes 命令，刷新名字节点信息，然后启动数据节点，启动时会执行握手，注册，上报相应的行为。
+
+撤销数据节点：在 Excluede 文件中添加将要撤销的节点，然后执行 refreshnodes 命令，名字节点就会开始撤销 DataNode，被撤销的节点的数据块会被复制到集群的其他节点，这个过程中数据节点处于正在撤销的状态（可以在 DataNodeDescriptor 中查询这个状态），数据复制完成后才会转移到已撤销状态，并在 include 中删除相应的记录，就可以关闭相应的数据节点
