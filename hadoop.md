@@ -364,3 +364,17 @@ DistCp 第一版使用了 MapReduce 并发拷贝数据，它将整个数据拷�
 DistCp2 针对 DistCp1 在易用性和性能等方面的不足，提出了一系列改进点，包括通过去掉不必要的检查缩短了目录扫描时间、动态分配各个 Map Task 数据量、可对拷贝限速避免占用过多网络流量、支持 HSFTP 等。尤其值得一说的是动态分配 Map Task 处理数据量。DistCp1 的实现跟我们平时写的大部分 MapReduce 程序一样，每个 Map Task 的待处理数据量在作业开始运行前已经静态分配好了，这就出现了我们经常看到的拖后腿的现象：由于一个 Map Task 分配的数据量过多，运行非常缓慢，所有 Reduce Task 都在等待这个 Map Task 运行完成。而对于 DistCp 而言，该现象更加常见，因为最小的数据划分单位是文件，文件有大有小，分到大文件的 Map Task 将运行得非常慢。DistCp2 通过动态分配 Map Task 数据量决绝了该问题，它实现了一个 DynamicInputFormat，该 InputFormat 将待拷贝的目录文件分解成很多的 chunk，其中每个 chunk 的信息（位置，文件名等）写到一个以 ".chunkK" （K 是一个数字）结尾的 HDFS 文件中，这样，每个文件可看作一份“任务”，“任务”数目要远大于启动的 Map Task 数目，运行块的 Map Task 能够多领取一些“任务”，而运行慢的则领取少一些，进而提高数据拷贝速度。尽管 DistCp2 中 Map Task 拷贝数据最小单位仍是文件，但相比于 DistCp1，则要高效得多，尤其是在文件数据庞大，且大小差距较大的情况下。
 
 FastCp 采用硬链接的方式，比较适合在联邦 NameNode 中 NameNode 之间的数据拷贝
+
+### 简述联邦 HDFS
+
+是 NameNode 水平扩展方案，该方案允许 HDFS 创建多个 namespace 以提高集群的扩展性和隔离性。联邦 HDFS 允许每个 NameNode 管理文件系统命名空间的一部分。每个 NameNode 维护一个命名空间，不同 NameNode 之间的命名空间互相独立。数据块池不再切分，因此每个 DataNode 需要注册到每个 NameNode。
+
+HDFS 的底层存储是可以水平扩展的（底层存储是指 DataNode，当集群存储空间不够时，可简单地添加机器以进行水平扩展），但 namespace 不可以。当前地 namespace 只能存放在单个 NameNode 上，而 NameNode 在内存中存储了整个分布式文件系统中的元数据信息，这限制了集群中的数据块、文件和目录的数目。
+1. 多个 NameNode 共用一个集群里 DataNode 上的存储资源，每个 NameNode 都可以单独堆外提供服务
+2. 每个 NameNode 都会定义一个存储池，有单独的 id，每个 DataNode 都为所有存储池提供存储
+3. DataNode 会按照存储池 id 向其队形的 NameNode 汇报块信息，同时，DataNode 会向所有 NameNode 汇报本地存储可用资源情况
+4. 如果需要在客户端方便地访问若干个 NameNode 上的资源，可以使用客户端挂在表，把不同的目录映射到不同的 NameNode，但 NameNode 上必须存在相应的目录
+
+由于使用多个命名空间，对于划分和管理这些命名空间，采用客户端挂载表的形式显示。客户端访问时通过该表会找到所属的命名空间。
+
+一个 block pool 由属于同一个 namespace 的数据块组成，每个 DataNode 可能会存储集群中所有 block pool 的数据块。每个 block pool 内部自治，也就是说各自管理各自的 block，不会与其他 block pool 交流。一个 NameNode 挂掉了，不会影响其他 NameNode。某个 NameNode 上的 namespace 和它对应的 block pool 一起被称为 namespace volume。它是管理的基本单位。当一个 namenode/namespace 被删除后，其所有 DataNode 上对应的 block pool 也会被删除。当集群升级时，每个 namespace volume 作为一个基本单元进行升级。
