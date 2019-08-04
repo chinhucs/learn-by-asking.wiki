@@ -403,3 +403,22 @@ HA 的 NameNode 主要分为共享 editLog 机制和 ZKFC 对 NameNode 状态的
 3. DataNode 同时需要向各个 NameNode 发送数据块处理报告
 4. 每一个 NameNode 运行着一个轻量级的故障转移控制器 ZKFC。用于监视和控制 NameNode 进程。基于 Zookeeper 实现的切换控制器 ZKFC 进程，主要由两个核心组件构成：ActiveStandbyElector 和 HealthMonitor，其中，ActiveStandbyElector 负责与 zookeeper 集群交互，通过尝试获取全局锁，以判断所管理的 master 进入 active 还是 standby 状态；HealthMonitor 负责监控各个活动 master 的状态，以根据它们状态进行状态切换。HealthMonitor 初始化完成之后会启动内部的线程来定时调用对应 NameNode 的 HAServiceProtocol RPC 接口的方法，对 NameNode 的健康状态进行检测。如果检测到 NameNode 的健康状态发生变化，会回调 ZKFailoverController 注册的相应的方法。如果 ZKFailoverController 判断需要进行主备切换，会首先使用 ActiveStandbyElector 来进行自动的主备选举。ActiveStandbyElector 在主备选举完成后，会回调 ZKFailoverController 的相应方法来通知当前的 NameNode 称为主 NameNode 或备 NameNode。ZKFailoverController 调用对应 NameNode 的 HAServiceProtocol RPC 接口的方法将 NameNode 转换为 active 状态或 standby 状态。
 5. Hadoop 公共库对外提供了两种 fencing 实现，分别是 sshfence 和 shellfence（缺省实现），其中 sshfence 是指通过 ssh 登录目标 master 节点上，使用命令 kill 将进程杀死；shellfence 执行自定义脚本。
+
+### Hadoop 如何实现全局排序？
+
+1. 设置一个分区。当文件较大时效率较低
+2. 首先创建一系列排好序的文件；其次，串联这些文件（类似于归并排序）；最后得到一个全局有序的文件。
+
+主要思路是使用一个 partitioner 来描述全局排序的输出。比方说我们有 1000 个 1~10000 的数据，跑 10 个 reduce 任务，如果我们进行 partition 的时候，能够将在 1~1000 中的数据分配到第一个 reduce 中，1001~2000 的数据分配到第二个 reduce 中，以此类推。即第 n 个 reduce 所分配到的数据全部大于第 n-1 个 reduce 中的数据。这样，每个 reduce 出来的都是有序的了，我们只要 cat 所有的输出文件，变成一个大的文件，就都是有序的了。
+
+基本思路就是这样，但是现在有一个问题，就是数据的区间如何划分，在数据量大，还不清楚数据分布的情况下。一个比较简单的方法就是采样，通过对 key 空间进行采样我们就可以较为均匀的划分数据集。Hadoop 有自带的采样工具。
+
+利用 Hadoop 分而治之的计算模型，可以参照快速排序的思想。在这里我们先简单回忆一下快速排序。快速排序基本步骤就是需要在所有数据中选取一个支点，然后将大于这个支点的放在一边，小于这个支点的放在另一边。
+
+设想如果我们有 N 个支点（这里可以称为标尺），就可以把所有数据分成 N + 1 个 part，将这 N + 1 个 part 丢给 reduce，由 hadoop 自动排序，最后输出 N + 1 个内部有序的文件，再将这 N + 1 个文件首尾相连合并成一个文件。
+1. 对待排序数据进行抽样
+2. 对抽样数据进行排序，产生标尺
+3. Map 对输入的每条数据计算其处于哪两个标尺之间；将数据发给对应区间 ID 的 reduce
+4. Reduce 将获得数据直接输出
+
+这里还有一点小问题需要处理：如何将数据发给一个指定 ID 的 reduce？Hadoop 提供了多种分区算法，这些算法根据 map 输出的数据的 key 来确定此数据应该发送给哪个 reduce。因此，如果需要将数据发给某个 reduce，只要在输出数据的同时，提供一个 key，数据该去哪就去哪了。
