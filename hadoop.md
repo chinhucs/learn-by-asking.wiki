@@ -354,3 +354,13 @@ lease recovery 算法：
 4. 同步向 NameNode 上报这次恢复的结果
 5. 最后 recoverBlock 会返回一个 locatedBlock 对象，根据其中的 locs 变量重新建立管道继续写入数据
 6. 数据块写完之后，blockReceive 上报数据块后，无论是否发生过故障，NameNode 都会检查该文件当前拥有的副本数，通过循环检查文件拥有的所有数据块，若不满足会执行数据块的复制，将其加入到 neededReplications 中（复制过程见数据块的管理）。NameNode 发现数据块的副本数小于目标值时，名字节点利用 DataNodeCommand 向一个拥有该数据块的数据节点发送 transfer 命令，将数据块复制到其他目标节点。这里目标节点可以有多个，也是建立管道通过 blockSender 往管道里发送数据。
+
+### HDFS 中的 distcp 和 fastcp？
+
+DistCp（Distributed Copy）是用于大规模集群内部或者集群之间的高性能拷贝工具。它使用 Map/Reduce 实现文件分发、错误处理和恢复，以及报告生成。它把文件和目录的列表作为 map 任务的输入，每个任务会完成源列表中部分文件的拷贝。
+
+DistCp 第一版使用了 MapReduce 并发拷贝数据，它将整个数据拷贝过程转化为一个 map-only job 以加快拷贝速度。由于 DistCp 本质上是一个 MapReduce 作业，它需要保证文件中各个 block 的有序性，因此它的最小数据切分粒度是文件，也就是说，一个文件不能被切分成不同部分让多个任务并行拷贝，最小只能做到一个文件交给一个任务。
+
+DistCp2 针对 DistCp1 在易用性和性能等方面的不足，提出了一系列改进点，包括通过去掉不必要的检查缩短了目录扫描时间、动态分配各个 Map Task 数据量、可对拷贝限速避免占用过多网络流量、支持 HSFTP 等。尤其值得一说的是动态分配 Map Task 处理数据量。DistCp1 的实现跟我们平时写的大部分 MapReduce 程序一样，每个 Map Task 的待处理数据量在作业开始运行前已经静态分配好了，这就出现了我们经常看到的拖后腿的现象：由于一个 Map Task 分配的数据量过多，运行非常缓慢，所有 Reduce Task 都在等待这个 Map Task 运行完成。而对于 DistCp 而言，该现象更加常见，因为最小的数据划分单位是文件，文件有大有小，分到大文件的 Map Task 将运行得非常慢。DistCp2 通过动态分配 Map Task 数据量决绝了该问题，它实现了一个 DynamicInputFormat，该 InputFormat 将待拷贝的目录文件分解成很多的 chunk，其中每个 chunk 的信息（位置，文件名等）写到一个以 ".chunkK" （K 是一个数字）结尾的 HDFS 文件中，这样，每个文件可看作一份“任务”，“任务”数目要远大于启动的 Map Task 数目，运行块的 Map Task 能够多领取一些“任务”，而运行慢的则领取少一些，进而提高数据拷贝速度。尽管 DistCp2 中 Map Task 拷贝数据最小单位仍是文件，但相比于 DistCp1，则要高效得多，尤其是在文件数据庞大，且大小差距较大的情况下。
+
+FastCp 采用硬链接的方式，比较适合在联邦 NameNode 中 NameNode 之间的数据拷贝
