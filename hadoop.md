@@ -378,3 +378,28 @@ HDFS 的底层存储是可以水平扩展的（底层存储是指 DataNode，当
 由于使用多个命名空间，对于划分和管理这些命名空间，采用客户端挂载表的形式显示。客户端访问时通过该表会找到所属的命名空间。
 
 一个 block pool 由属于同一个 namespace 的数据块组成，每个 DataNode 可能会存储集群中所有 block pool 的数据块。每个 block pool 内部自治，也就是说各自管理各自的 block，不会与其他 block pool 交流。一个 NameNode 挂掉了，不会影响其他 NameNode。某个 NameNode 上的 namespace 和它对应的 block pool 一起被称为 namespace volume。它是管理的基本单位。当一个 namenode/namespace 被删除后，其所有 DataNode 上对应的 block pool 也会被删除。当集群升级时，每个 namespace volume 作为一个基本单元进行升级。
+
+### Hadoop 中输入切片 inputSplit ？
+
+InputSplit 是指分片，在 MapReduce 的作业中，作为 map task 最小输入单位。分片是基于文件基础上出来的而来的概念，通俗的理解一个文件可以切分为多少个片段，每个片段包括了 <文件名，开始位置，长度，位于哪些主机> 等信息。map task 的数量由输入文件总大小和分片大小确定的；hadoop2.2 版本 hdfs 的数据块默认是 128M。若一个文件大于 128M，通过将大文件分解得到若干个数据块；若一个文件小于 128M，则按它的实际大小组块存储；
+
+因此可以解释为什么 hdfs 喜欢海量的大文件，而不喜欢海量的小文件：
+1. 海量的小文件需要 namenode 存储较多的元数据信息记录块的位置（假如一个 64M 的数据块（大文件分解的块）需要 1k 的元数据信息，那么 1M 的数据块（小文件的块）仍需要 1k 的元数据信息）
+2. HDFS就是为流式访问大文件而设计的，如果访问大量小文件，需要不断的从一个 datanode 跳到另一个 datanode，严重影响性能。
+
+hdfs 的一个数据块一定属于一个文件；
+
+这里又有个问题：为什么 map task 分片大小最好和 hdfs 设置的块大小一致呢？
+
+我们综合考虑两点：
+1. map task 的个数 = 输入文件总大小（totalSize）/分片尺寸(splitSize)。也就是说分片尺寸越大，map task 的个数就越少 => 系统执行的开销越小，系统管理分片的开销越小。
+2. 网络传输开销，如果分片太大以至于一个分片要跨越多个 HDFS 块，则一个 map 任务必须要由多个块通过网络传输，所以分片大小的上限是 HDFS 块的大小。所以，map 任务时的分片大小设置为 HDFS 块的大小是最佳选择。
+
+### HDFS NameNode 的 HA 的实现？
+
+HA 的 NameNode 主要分为共享 editLog 机制和 ZKFC 对 NameNode 状态的控制。
+1. 集群中存在多个 NameNode，这些 NameNode 都有状态，处于 active 或者 standby 状态
+2. 各个 NameNode 之间通过共享文件系统存储编辑日志文件。active master 将信息写入共享文件系统，而 standby master 则读取该信息以保持与 active master 的同步，从而减少切换时间
+3. DataNode 同时需要向各个 NameNode 发送数据块处理报告
+4. 每一个 NameNode 运行着一个轻量级的故障转移控制器 ZKFC。用于监视和控制 NameNode 进程。基于 Zookeeper 实现的切换控制器 ZKFC 进程，主要由两个核心组件构成：ActiveStandbyElector 和 HealthMonitor，其中，ActiveStandbyElector 负责与 zookeeper 集群交互，通过尝试获取全局锁，以判断所管理的 master 进入 active 还是 standby 状态；HealthMonitor 负责监控各个活动 master 的状态，以根据它们状态进行状态切换。HealthMonitor 初始化完成之后会启动内部的线程来定时调用对应 NameNode 的 HAServiceProtocol RPC 接口的方法，对 NameNode 的健康状态进行检测。如果检测到 NameNode 的健康状态发生变化，会回调 ZKFailoverController 注册的相应的方法。如果 ZKFailoverController 判断需要进行主备切换，会首先使用 ActiveStandbyElector 来进行自动的主备选举。ActiveStandbyElector 在主备选举完成后，会回调 ZKFailoverController 的相应方法来通知当前的 NameNode 称为主 NameNode 或备 NameNode。ZKFailoverController 调用对应 NameNode 的 HAServiceProtocol RPC 接口的方法将 NameNode 转换为 active 状态或 standby 状态。
+5. Hadoop 公共库对外提供了两种 fencing 实现，分别是 sshfence 和 shellfence（缺省实现），其中 sshfence 是指通过 ssh 登录目标 master 节点上，使用命令 kill 将进程杀死；shellfence 执行自定义脚本。
