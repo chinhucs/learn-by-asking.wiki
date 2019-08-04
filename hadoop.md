@@ -266,3 +266,43 @@ yarn 总体上仍然是 Master/Slave 结构，在整个资源管理框架中，R
 1. dfsadmin 工具：查看 hdfs 状态信息或者在 hdfs 上执行管理操作。以 hdfs dfsadmin 形式调用，且需要超级用户权限。
 2. fsck 工具：hadoop 提供 fsck 工具来检查 hdfs 中文件的健康状况。该工具会查找那些在所有 dataNode 中均缺失的块以及过少或过多副本的块。
 3. 均衡器：随着时间的推移，各个 dataNode 上的块分布会越来越不均衡。不均衡的块会降低 MapReduce 的性能，导致部分 dataNode 相对更加繁忙，所以应该避免这种情况。均衡器程序是一个 hadoop 守护进程，它将块从忙碌的 dataNode 移到相对空闲的 dataNode，从而重新分配块。
+
+### HDFS 数据节点的实现
+
+业务逻辑不会在这些文件结构上直接操作，而是利用管理这些文件结构的对象上提供的服务。数据节点的文件结构管理包括两部分的内容：数据存储 dataStorage 和文件系统数据集 FSDataSet。DataStorage 专注于对数据节点存储空间生命周期的管理；而 FSDataSet 则是对数据节点逻辑相关的存储服务，比如创建数据块文件，打开文件上的输入输出流等。
+
+#### 1. 数据存储
+
+数据存储 dataStorage 继承自抽象类 Storage，而 Storage 继承自 StorageInfo。StorageInfo 包含集群的信息，包括 hdfs 的版本号、hdfs 的创建时间、hdfs 的系统标志，而这些信息保存在 current 目录下的 version 文件中。
+
+在 version 文件中除了上述三个属性，还包括 storageType 和 storageID。表示是数据节点还是名字节点，以及每个节点的唯一标志 storageID。集群中的每个节点都有不同的 StorageID，用于名字节点标志数据节点。
+
+因为每个 DataNode 都可以有多个目录，因此 storage 有个内部类 StorageDirectory，每个 StorageDirectory 对象代表一个目录。StorageDirectory 中保存着目录的根目录，目录类型以及 lock。我们知道在 DataNode 的目录结构中，current 目录下游 in_use_lock 文件锁，避免同一个目录属于多个 DataNode。该文件就是在创建 StorageDirectory 对象时其内部的 try_lock() 方法创建的，current 目录下的 in_use_lock 文件就是在 try_lock() 中创建的。当 DataNode 失效后，会释放该锁。文件锁的创建是利用 Java NIO 的 FileLock 创建 fileL，同时在 fileL 上调用 java.io.file 的 deleteOnExist 方法，当虚拟机退出时自动删除该锁，即 in_use_lock 文件。
+
+因为 Storage 继承自 StorageInfo，我们知道在 StorageInfo 中有三个集群信息。而在 current 目录下的 version 文件中即可获取这三个信息（version 还存在其他信息）。DataStorage 主要用于对存储空间的生存期进行管理（创建目录和升级）。数据节点启动时会调用 DataStorage.Format() 创建目录，或者利用 DataStorage.doUpdata() 进行升级。
+
+升级的过程：HDFS 的升级是利用硬链接实现的，不需要两倍大小的存储空间。系统的升级是在方法 DataStorage 中实现的。最多保留前一个版本的文件系统。
+1. 将 current 目录改名为 previous.tmp
+2. 调用 linkBlocks() 在新创建的 current 目录下建立到 previous.tmp 目录中数据块以及校验文件的硬链接
+3. 在 current 目录下创建新的 version 文件
+4. 将 previous.tmp 文件改名为 previous，完成升级
+5. 此时存在着 previous 和 current 两个目录，且包含同样的数据块和校验信息，但是它们各自有自己的 version 文件
+6. 如果需要回滚操作，只需要将 previous 改名为 current 就可以完成回滚。回滚时调用 doRollBack() 方法。具体过程：先将 current 改名为 remove.tmp，将 previous 改名为 current，再将 remover.tmp 删除
+7. 升级提交：若不会滚，此时调用 doFinalize() 提交升级。将 previous 改名为 finalize.tmp，然后删除 finalize.tmp，完成提交。升级过程中之所以引入大量的临时文件，是因为当发生升级故障时，可以根据这些临时文件判断故障发生在哪个阶段
+
+#### 2. 文件系统数据集（逻辑功能的实现部分）
+
+主要负责 DataNode 逻辑相关的存储服务。FSDataSet 中的方法分为三类：与数据块操作相关、数据块校验信息相关、其他（关闭等方法）
+
+FSDataSet 的实现借鉴了 Linux 逻辑卷管理的思想。FSDataSet 将它管理的存储空间分为三个级别：FSDir、FSVolume、FSVolumeSet。FSDir 维护着 current 目录下的子目录，FSDir 中的成员变量 children 包含了目录下的所有子目录。在 DataNode 下有多个存储目录，FSVolume 就是 dfs.data.dir 中的一项。因此系统会有一个或多个 FSVolume 对象，而这些 FSVolume 对象由 FSVolumeSet 管理。
+
+由于存在上述内部类，其成员变量有 FSVolumeSet volumes，以及 ongoingCreates 和 volumeMap 两个 hashMap。ongoingCreates 是数据块到 ActiveFile 的映射关系，ongoingCreates 的 value 值为 ActiveFile，记录着写入的线程等信息。volumeMap 是 Block 到 DataNodeBlockInfo 的映射关系。DataNodeBlockInfo 保存着数据块的一些额外信息，包括数据块的目录，对应的文件等信息。
+
+FSDataSet 中比较重要的方法是写入数据块和提交数据块。FSDataSet 在写入数据时会调用 writeToBlock() 方法，该方法会创建两个数据流：一个是写入到数据块的数据流，一个是写入到校验文件的数据流，调用者可以使用这两个数据流进行写数数据和校验信息。写入过程如下：
+1. 通过 isValidBlock() 方法判断数据块是否有效，即满足数据块已经存在，且该数据块已提交，若有效则为 append() 操作或者数据块恢复操作。若有效首先执行数据块分离，避免在写入的过程中数据节点崩溃而导致数据不一致问题。数据分离会将需要写入的数据块复制一份。
+2. 如果数据块已经在写入过程中（通过 if 判断 ongoingCreates 是否包含该 block）。如果是则不能在创建数据块，只能进行数据恢复。先将 ActiveFile 中的线程都中断停止，释放资源。在 ongoingCreates 中删除该数据块。
+3. 开始为数据块创建文件，并在上下文中记录信息。如果不是恢复模式则新建数据块（即文件）；如果是恢复模式，则复用文件；如果都不是则 append。
+4. 最后打开数据块的信息会被保存到 ongoingCreates 中，并创建到数据块文件以及校验信息的输入流。
+5. 和 writeToBlock 对应的是 finalizeBlock，写入完成后会调用 finalizeBlock 方法提交数据块，提交到 FSDataSet，不同于 blockReveive() 方法。首先将数据文件和校验文件移动到 current 目录下，同时将信息保存在 volumMap 中并删除在 ongoingCreates 中的信息。
+
+FSDataSet 还包含删除数据块的方法：unfinalize() 方法和 invalidate() 方法，用于删除复制不成功的数据块以及已经提交的数据块。invalidate() 方法通过线程池实现异步删除。
