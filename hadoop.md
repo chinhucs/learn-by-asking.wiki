@@ -502,12 +502,12 @@ ResourceManager 主要由以下几个部分组成：
     * NodeListManager 维护正常节点和异常节点列表，管理 exclue（类似于黑名单）和 include（类似于白名单）节点列表，这两个列表均是在配置文件中设置的，可以动态加载。
     * ResourceTackerService 处理来自 NodeManager 的请求，主要包括两种请求：注册和心跳，其中，注册是 NodeManager 启动时发生的行为，请求包中包含节点 ID、可用的资源上限等信息，而心跳是周期性行为，包含各个 Container 运行状态、运行的 Application 列表、节点健康状况（可通过一个脚本设置），而 ResourceTrackerService 则为 NM 返回待释放的 Container 列表、Application 列表等。
 3. AM 管理，即对 ApplicationManager 的管理（有三部分组成）：主要包括监控 ApplicationMaster 的死活、接受 AM 的请求、与 NodeManager 通信启动 AM，具体如下：
- AMLivelinessMonitor 监控 AM 是否活着，如果一个 AM 在一定时间（默认 10min）内未汇报心跳信息，则任务它死掉了，它上面所有正在运行的 Container 将被认为死亡，AM 本身会被重新分配到另外一个节点上（用户可指定每个 AM 的尝试次数，默认是 1 次）执行
- AplicationMasterLauncher 与 NodeManager 通信，要求它为某个应用程序启动 ApplicationMaster。
- ApplicationMasterService 处理来自 AM 的请求，主要包括两种请求：注册和心跳，其中，注册是 AM 启动时发生的行为，包括请求包中包含所在节点、RPC 端口号和 tracking URL 等信息，而心跳是周期性行为，包含请求资源的类型描述、待释放的 Container 列表等，而 AMS 则为之返回新分配的 Container、失败的 Container 等信息。
+    AMLivelinessMonitor 监控 AM 是否活着，如果一个 AM 在一定时间（默认 10min）内未汇报心跳信息，则任务它死掉了，它上面所有正在运行的 Container 将被认为死亡，AM 本身会被重新分配到另外一个节点上（用户可指定每个 AM 的尝试次数，默认是 1 次）执行
+    AplicationMasterLauncher 与 NodeManager 通信，要求它为某个应用程序启动 ApplicationMaster。
+    ApplicationMasterService 处理来自 AM 的请求，主要包括两种请求：注册和心跳，其中，注册是 AM 启动时发生的行为，包括请求包中包含所在节点、RPC 端口号和 tracking URL 等信息，而心跳是周期性行为，包含请求资源的类型描述、待释放的 Container 列表等，而 AMS 则为之返回新分配的 Container、失败的 Container 等信息。
 4. 资源分配：ResourceScheduler 是资源调度器，它按照一定的约束条件（比如队列容量限制等）将集群中的资源分配给各个应用程序，当前主要考虑内存资源，在 3.0 版本中将会考虑 CPU。ResourceSecheduler 是一个插拔式模块，默认是 FIFO 实现，Yarn 还提供了 Fair Scheduler 和 Capacity Scheduler 两个多租户调度器
 5. Application 管理：
- ApplicationACLsManager 管理应用程序访问权限，包含两部分权限：查看和修改，查看主要指查看应用程序基本信息，而修改则主要修改应用程序优先级、杀死应用程序等。
- RMAppManager 管理应用程序的启动和关闭。
- ContainerAllocationExpireYARN 不允许 AM 获得 Container 后长时间不对其进行使用，因为这会降低整个集群的利用率。当 AM 收到 RM 新分配的一个 Container 后，必须在一定的时间（默认是 10min）内在对应的 NM 上启动该 Container，否则，RM 会回收该 Container。
+    ApplicationACLsManager 管理应用程序访问权限，包含两部分权限：查看和修改，查看主要指查看应用程序基本信息，而修改则主要修改应用程序优先级、杀死应用程序等。
+    RMAppManager 管理应用程序的启动和关闭。
+    ContainerAllocationExpireYARN 不允许 AM 获得 Container 后长时间不对其进行使用，因为这会降低整个集群的利用率。当 AM 收到 RM 新分配的一个 Container 后，必须在一定的时间（默认是 10min）内在对应的 NM 上启动该 Container，否则，RM 会回收该 Container。
 6. 安全管理
