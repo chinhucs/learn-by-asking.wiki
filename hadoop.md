@@ -233,7 +233,7 @@ Hadoop 适合用于离线处理，不适合进行实时数据处理。Hadoop 将
 
 Hadoop 为开发者提供了 map、reduce 原语，使并行批处理程序变得非常地简单和优美。Spark 提供地数据集操作类型有很多种，不像 Hadoop 只提供了 map 和 reduce 两种操作。
 
-### 讲一下 Hadoop 和 yarn 中的任务调度算法和任务队列
+### 讲一下 Hadoop 和 yarn 中的a列
 
 Hadoop 集群中有三种作业调度算法，分别为先进先出（FIFO），公平调度算法（Fair Scheduler）和计算能力调度算法（Capacity Scheduler）
 
@@ -472,3 +472,39 @@ Excluede 文件：指定不能连接到 NameNode 的数据节点列表
 ### MapReduce 之间如何选择压缩格式？
 
 对于 map 与 reduce 的中间数据的压缩，通常选用 snappy 压缩，是压缩速率与低 cpu 开销的结合；而对于 reduce 输出的压缩通常使用 bzip2，尽可能压缩文件。bzip2 支持块级别的压缩，会按照块的边界进行压缩。
+
+### MapReduce 的计数器？
+
+Hadoop 为每个作业维护了若干内置计数器，包括两大类：任务计数器和作业计数器。
+
+任务计数器主要用于采集任务的相关信息，由与其关联的任务维护，每个作业的所有任务结果会被聚集起来，比如每个 map 统计本身输入记录的总数，并在一个作业的所有 map 上进行聚集，统计所有的 map 输入记录的总数等。
+
+作业计数器有 applicationMaster 维护。比如统计失败的 map 数量或者 reduce 数量等。
+
+同时用户也可以定义计数器。
+
+### Yarn 中 ApplicationMaster 故障后如何处理？
+
+ApplicationMaster 向 ResourceManager 发送周期性的心跳。当 ResourceManager 发现 ApplicationMaster 故障时，会在一个新的容器（由节点管理器管理）开始一个新的 ApplicationMaster 实例，新的实例可以恢复故障任务的状态，使其不必重复运行，默认是不可以恢复，可设置。客户端通过心跳周期性地向 ApplicationMaster 获取进度轮询，因此客户端会重新定位实例位置。
+
+客户端定位 ApplicationMaster 地过程为：在作业初始阶段，客户端会向 ResourceManager 询问并缓存 ApplicationMaster 的位置，使其每次向 ApplicationMaster 查询时不需要重载 ResourceManager。但是当 ApplicationMaster 运行失败，客户端不能获得进度状态时，会重新向 ResourceManager 询问。
+
+节点管理器运行失败：节点管理器会停止向 ResourceManager 发送心跳，并被移出可用节点管理器池。
+
+对于 ResourceManager ，可以通过 zookeeper 实现 HA，避免一个 ResourceManager 出现单点故障，其脑裂问题是由 zookeeper 的 ACL 来实现的。Yarn 的单点故障指的是 ResourceManager 单点问题，ResourceManager 负责整个系统的资源管理和调度，内部维护了各个应用程序的 ApplicationMaster 信息、NodeManager 信息、资源使用信息等。考虑到这些信息绝大多数可以动态重构，因此解决 Yarn 单点故障要比 HDFS 单点容易得多。与 HDFS 类似，Yarn 的单点故障仍采用主备切换的方式完成，不同的是，备节点不会同步主节点的信息，而是在切换之后，才从共享存储系统读取所需的信息。之所以这样，是因为 Yarn ResourceManager 内部保存的信息非常少，大部分可以重构，且这些信息是动态变化的，很快会变旧。
+
+### 浅谈 Yarn RM 的总体架构
+
+ResourceManager 主要由以下几个部分组成：
+1. 用户交互：Yarn 分别针对普通用户、管理员、Web 提供了三种对外服务，分别对应于 ClientRMService、AdminService、WebApp
+2. NM 管理：主要包括，监控 NameNode 的死活、接受 NodeManager 的请求、维护正常节点列表和异常节点列表。具体如下：
+    * NMLivelinessMonitor 监控 NM 是否活着，如果一个 NodeManager 在一定时间（默认为 10min）内未汇报心跳信息，则认为它死掉了，会将其从集群中移除
+    * NodeListManager 维护正常节点和异常节点列表，管理 exclue（类似于黑名单）和 include（类似于白名单）节点列表，这两个列表均是在配置文件中设置的，可以动态加载。
+    * ResourceTackerService 处理来自 NodeManager 的请求，主要包括两种请求：注册和心跳，其中，注册是 NodeManager 启动时发生的行为，请求包中包含节点 ID、可用的资源上限等信息，而心跳是周期性行为，包含各个 Container 运行状态、运行的 Application 列表、节点健康状况（可通过一个脚本设置），而 ResourceTrackerService 则为 NM 返回待释放的 Container 列表、Application 列表等。
+3. AM 管理，即对 ApplicationManager 的管理（有三部分组成）：主要包括监控 ApplicationMaster 的死活、接受 AM 的请求、与 NodeManager 通信启动 AM，具体如下：
+
+AMLivelinessMonitor 监控 AM 是否活着，如果一个 AM 在一定时间（默认 10min）内未汇报心跳信息，则任务它死掉了，它上面所有正在运行的 Container 将被认为死亡，AM 本身会被重新分配到另外一个节点上（用户可指定每个 AM 的尝试次数，默认是 1 次）执行
+
+AplicationMasterLauncher 与 NodeManager 通信，要求它为某个应用程序启动 ApplicationMaster。
+
+ApplicationMasterService 处理来自 AM 的请求，主要包括两种请求：注册和心跳，其中，注册是 AM 启动时发生的行为，包括请求包中包含所在节点、RPC 端口号和 tracking URL 等信息，
