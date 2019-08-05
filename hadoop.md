@@ -578,3 +578,14 @@ CPU 被划分成虚拟 CPU（CPU virtual core），这里的虚拟 CPU 是指 Ya
 默认情况下，NodeManager 不会对 CPU 资源进行任何隔离，你可以通过启用 cgroups 让你支持 CPU 隔离。
 1. CPU 资源按照百分比进行使用和隔离
 2. 限制每个 Container 的 CPU 资源使用上限。上一种 CPU 隔离方式能够保证每个 Container 的 CPU 使用下限，大部分情况下，可能拿到比自己期望的多得多的 CPU 资源；而这种隔离则不同，它会严格限制 CPU 使用上限，比如你希望使用 2 个 CPU，则会限制你只能使用 2 个，不能多用。即使机器上仍然有大量空闲的 CPU 资源，也不会允许你使用。
+
+### 说一下 Yarn 中 Appmaster 向 ResourceManager 申请资源的过程？
+
+以 Hadoop 任务为例：
+1. 当 ApplicationMaster 获得任务的切片信息后，会创建相应数量的 map 任务和 reduce 任务。这些任务会被封装成 ResourceRequest 列表，其中每个 ResourceRequest 代表一个资源请求单元。
+2. AppMaster 向 RM 申请资源时会向 RM 发送这个 ResourceRequest 列表。RM 会返回分配到的资源描述 Container，ResourceRequest 在实现上就是一个可序列化反序列化的 Java 对象，包含一些申请的资源信息：是否资源本地松弛、资源优先级、资源量等。
+3. AppMaster 发送请求之后，RM 不会立即返回给 AppMaster，所分配的资源在 AppMaster 心跳时自动拉取。一旦资源分配之后，AppMaster 则会在 RM 获取表示资源的 Container。Container 实际也是一个 Java 对象，包含分配的资源信息：资源节点信息、资源量等。每个 Container 运行一个任务。
+4. AppMaster 获得 Container 后会将其与任务信息封装为一个 ContainerLounchContext 对象。
+5. ContainerLounchContext 对象与 Container 信息再次封装为 startContainerRequest 对象，AppMaster 向 NodeManager 发送 startContainerRequest 对象。每个 StartContainerRequest 对应一个 Container 和任务。
+
+本地松弛：当一个节点出现空闲资源时，调度器按照调度策略应该将该资源分配给 job1，但是 job1 没有满足 locality 的任务，考虑到性能问题，调度器暂时跳过该作业，而将空闲资源分配给其他有 locality 任务的作业，而后集群出现空闲资源时，job1 将一直被跳过，直到它有一个满足 locality 的任务，或者达到了管理员实现配置的最长跳过时间，这时候不得不将资源分配给 job1。从上面描述可知，ApplicationMaster 申请的 Node1 上的资源，最终可能得到的是 Node2 上的资源，这在某些应用场景下，是不允许如此操作的。
