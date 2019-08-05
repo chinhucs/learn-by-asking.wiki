@@ -466,3 +466,9 @@ Excluede 文件：指定不能连接到 NameNode 的数据节点列表
 添加数据节点：需要在 Include 中添加相应的记录，并通过 dfsadmin 工具的 refreshnodes 命令，刷新名字节点信息，然后启动数据节点，启动时会执行握手，注册，上报相应的行为。
 
 撤销数据节点：在 Excluede 文件中添加将要撤销的节点，然后执行 refreshnodes 命令，名字节点就会开始撤销 DataNode，被撤销的节点的数据块会被复制到集群的其他节点，这个过程中数据节点处于正在撤销的状态（可以在 DataNodeDescriptor 中查询这个状态），数据复制完成后才会转移到已撤销状态，并在 include 中删除相应的记录，就可以关闭相应的数据节点
+
+### 简述 mapreduce 的工作机制，以及 mapreduce1 与 mapreduce2 的区别？
+
+### MapReduce 之间如何选择压缩格式？
+
+对于 map 与 reduce 的中间数据的压缩，通常选用 snappy 压缩，是压缩速率与低 cpu 开销的结合；而对于 reduce 输出的压缩通常使用 bzip2，尽可能压缩文件。bzip2 支持块级别的压缩，会按照块的边界进行压缩。
