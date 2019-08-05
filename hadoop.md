@@ -589,3 +589,21 @@ CPU 被划分成虚拟 CPU（CPU virtual core），这里的虚拟 CPU 是指 Ya
 5. ContainerLounchContext 对象与 Container 信息再次封装为 startContainerRequest 对象，AppMaster 向 NodeManager 发送 startContainerRequest 对象。每个 StartContainerRequest 对应一个 Container 和任务。
 
 本地松弛：当一个节点出现空闲资源时，调度器按照调度策略应该将该资源分配给 job1，但是 job1 没有满足 locality 的任务，考虑到性能问题，调度器暂时跳过该作业，而将空闲资源分配给其他有 locality 任务的作业，而后集群出现空闲资源时，job1 将一直被跳过，直到它有一个满足 locality 的任务，或者达到了管理员实现配置的最长跳过时间，这时候不得不将资源分配给 job1。从上面描述可知，ApplicationMaster 申请的 Node1 上的资源，最终可能得到的是 Node2 上的资源，这在某些应用场景下，是不允许如此操作的。
+
+### 说一下 Hadoop Yarn 中的 Container 概念
+
+Container 的一些基本概念和工作流程如下：
+1. Container 是 Yarn 中资源的抽象，它封装了某个节点上一定量的资源（CPU 和内存两类资源）。它跟 Linux Container 没有任何关系，仅仅是 Yarn 提出的一个概念（从实现上看，可看作一个可序列化/反序列化的 Java 类）
+2. Container 由 ApplicationMaster 向 ResourceManager 申请的，由 ResourceManager 中的资源调度器异步分配给 ApplicationMaster
+3. Container 由 ApplicationMaster 向资源所在的 NodeManager 发起的，Container 运行时需提供内部执行的任务命令（可以使用任何命令，比如 Java、Python、C++ 进程启动命令均可）以及该命令执行所需的环境变量和外部资源（比如词典文件、可执行问及那、jar 包等）
+
+另外，一个应用程序所需的 Container 分为两大类，如下：
+1. 运行 ApplicationMaster 的 Container：这是由 ResourceManager（向内部的资源调度器）申请和启动的，用户提交应用程序时，可指定唯一的 ApplicationMaster 所需的资源
+2. 运行各类任务的 Container：这是由 ApplicationMaster 向 ResourceManager 申请的，并由 ApplicationMaster 与 NodeManager 通信以启用之。
+
+### 简述 mapreduce1 的不足？
+
+1. JobTracker 是 Map-Reduce 的集中处理节点，存在单点故障
+2. JobTracker 完成了太多的任务，造成了过多的资源消耗，当 Map-Reduce job 非常多的时候，会造成很大的内存开销，潜在地说，也增加了 JobTracker fail 的风险，这也是业界普遍总结出老 Hadoop 的 Map-Reduce 只能支持 4000 节点主机上限
+3. 在 TaskTracker 端，以 Map/Reduce Task 的数目作为资源的表示过于简单，没有考虑到 CPU/内存的占用情况。如果两个大内存消耗的 task 被调度到了一块，很容易出现 OOM
+4. 在 TaskTracker 端，把资源强制划分为 Map Task Slot 和 Reduce Task Slot。Slot 是对 CPU、MEM 等系统资源的抽象，每个 task 不一定使用 slot 的全部资源，造成浪费。如果当系统中只有 Map task 或者只有 Reduce task 的时候，由于 Map slot 与 Reduce slot 不能共享也会造成资源的浪费，也就是前面提过的集群资源利用的问题。在 Yarn 中任务可以申请到最小到最大范围内任意倍的最小值的内存资源。
