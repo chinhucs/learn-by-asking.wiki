@@ -613,7 +613,6 @@ Container 的一些基本概念和工作流程如下：
 Map 的输出作为 Reduce 的输入传给 Reduce 的过程称为 shuffle。
 
 Map 端：每个 map 任务维护一个内存缓冲区。当 map 开始产生输出数据时，先将数据写入内存缓冲区，当内存缓冲区达到设置的阈值之后，会将缓冲区的数据溢出到本地磁盘，溢出的文件称为 spill 文件。在内存缓冲区的数据写入磁盘之前，会先根据 reduce 的数量对缓冲区的数据进行分区，在每个分区中对数据按键进行排序。如果有 combiner 函数，则会在排序后的输出上运行，使得 map 的输出结果更加紧凑。
-![mapreduce-shuffle示意图](https://github.com/chinhucs/learn-by-asking/blob/master/img/mapreduce-shuffle.png)
 
 每次内存缓冲区达到阈值溢出时，便会在磁盘创建一个 spill 文件，当最后一个 spill 文件写完之后，会有多个溢出文件，会对多个溢出文件进行合并，形成一个已经分区并排序的大文件。如果有 combiner，在合并多个 spill 文件时，可以减少磁盘 IO 量。
 
@@ -622,3 +621,55 @@ Reduce 端：Reduce 通过 HTTP 的方式从 map 获取数据，reduce 有少量
 如果 map 的输出数据比较小，会直接复制到内存；如果数据比较大，当达到内存缓冲区阈值时，则会溢出到磁盘，随着磁盘中溢出文件的增加会进行排序合并。最后一次的合并结果作为 reduce 的输入，最后一个合并不一定会合并成一个文件。有合并因子，默认是 10，我们可以自行设置每一趟合并需要合并的文件数。
 
 对已经排序的输出数据的每个键调用 reduce 函数。此阶段的输出直接写入文件系统，一般是 HDFS。一般 reduce 节点也是数据节点，会将第一个副本写入本地磁盘。
+![mapreduce-shuffle示意图](https://github.com/chinhucs/learn-by-asking/blob/master/img/mapreduce-shuffle.png)
+
+### 简述 mapreduce 的 shuffle 机制存在哪些缺陷？
+
+1. mr 的 shuffle，每个 map 可能会有多个 spill 文件，写入磁盘，会产生较多的磁盘 IO
+2. 在数据量很小，但是 map 任务和 reduce 任务很多时，会产生很多网络 IO
+
+### MR 速度较慢？
+
+1. 自定义 partition 函数，使得 key 值较为均匀地分布在 reduce 上
+2. Map 输出使用压缩
+3. 使用 combiner 函数
+
+### combiner() 函数何时被使用？
+
+1. map 端内存缓冲区达到阈值溢出成 spill 文件时
+2. 将多个 spill 文件合并成一个大的文件时
+
+### reduce() 函数如何知道从哪台机器获取 map 输出？
+
+通过 MRAppMaster 获取那些节点有 map 的输出。首先，MRAppMaster 负责任务的调度以及监控，当 map 执行结束后，MRAppMaster 会得知该 map 结束；其次，MRAppMaster 知道 map 与 reduce 任务之间的映射关系，reduce 中的一个线程会定期询问 MRAppMaster 以便获取 map 输出的位置。
+
+### Hadoop 作业调度？
+
+1. map 作业数量
+2. reduce 作业数量
+3. shuffle 参数调整
+4. 中间值压缩，注意 shuffle 与 reduce 的输出的压缩方式不同
+5. combiner
+
+### 简述 Hadoop archive ？
+
+Hadoop 不适合存储小文件。在 NameNode 中存储这些文件的元数据。当小文件过多占用大的 NameNode 堆内空间。存档文件可以大大降低 NameNode 守护节点的内存压力。Hadoop archive 是众多的小文件打包成一个 har 文件，允许对文件进行透明的访问，可以作为 mapreduce 的输入。
+
+当多个文件被存档之后，会在存档文件中生成两个索引文件以及部分文件的集合。部分文件中包含已经链接在一起的大量原始文件的内容，我们可以通过索引文件找到包含在存档文件中的部分文件、它的起始点以及长度。
+
+不足：
+1. har 文件不可修改，要修改需要重新归档
+2. har 文件是源文件的一个副本，需要与源文件大小相同的磁盘空间。虽然源文件可以删除
+3. 虽然 har 可以减少小文件在 NameNode 中占的空间大小，但仍受限于 NameNode 的空间容量，可以使用联邦 NameNode
+4. 虽然将多个小文件整理为 har 文件，但是作为 mapreduce 的输入，不是将多个小文件作为一个 split，在执行时每个源文件一个 split.
+
+### 简述 Hadoop 对于小文件的处理方法？
+
+在 Hadoop 中使用小文件的弊端：
+1. 增加 map 开销，因为每个切片都要执行一次 map 任务，map 操作会造成额外的开销
+2. MapReduce 处理数据的最佳速度就是和集群中的传输速度相同，而处理小文件将增加作业的寻址次数
+
+解决方案：
+1. 使用 SequenceFile 将这些小文件合并成一个大文件或多个大文件：将文件名作为键，文本内容作为值
+2. 但是如果 HDFS 中已经存在了大批小文件，可以使用 CombinerFileInputFormat。CombinerFileInputFormat 把多个文件打包成一个文件以便每个 mapper 能够处理更多的数据
+3. Hadoop archive，主要减少对 NameNode 的负载
