@@ -643,7 +643,7 @@ Reduce 端：Reduce 通过 HTTP 的方式从 map 获取数据，reduce 有少量
 
 通过 MRAppMaster 获取那些节点有 map 的输出。首先，MRAppMaster 负责任务的调度以及监控，当 map 执行结束后，MRAppMaster 会得知该 map 结束；其次，MRAppMaster 知道 map 与 reduce 任务之间的映射关系，reduce 中的一个线程会定期询问 MRAppMaster 以便获取 map 输出的位置。
 
-### Hadoop 作业调度？
+### Hadoop 作业调优？
 
 1. map 作业数量
 2. reduce 作业数量
