@@ -607,3 +607,18 @@ Container 的一些基本概念和工作流程如下：
 2. JobTracker 完成了太多的任务，造成了过多的资源消耗，当 Map-Reduce job 非常多的时候，会造成很大的内存开销，潜在地说，也增加了 JobTracker fail 的风险，这也是业界普遍总结出老 Hadoop 的 Map-Reduce 只能支持 4000 节点主机上限
 3. 在 TaskTracker 端，以 Map/Reduce Task 的数目作为资源的表示过于简单，没有考虑到 CPU/内存的占用情况。如果两个大内存消耗的 task 被调度到了一块，很容易出现 OOM
 4. 在 TaskTracker 端，把资源强制划分为 Map Task Slot 和 Reduce Task Slot。Slot 是对 CPU、MEM 等系统资源的抽象，每个 task 不一定使用 slot 的全部资源，造成浪费。如果当系统中只有 Map task 或者只有 Reduce task 的时候，由于 Map slot 与 Reduce slot 不能共享也会造成资源的浪费，也就是前面提过的集群资源利用的问题。在 Yarn 中任务可以申请到最小到最大范围内任意倍的最小值的内存资源。
+
+### 简述 MapReduce 的 shuffle 机制？
+
+Map 的输出作为 Reduce 的输入传给 Reduce 的过程称为 shuffle。
+
+Map 端：每个 map 任务维护一个内存缓冲区。当 map 开始产生输出数据时，先将数据写入内存缓冲区，当内存缓冲区达到设置的阈值之后，会将缓冲区的数据溢出到本地磁盘，溢出的文件称为 spill 文件。在内存缓冲区的数据写入磁盘之前，会先根据 reduce 的数量对缓冲区的数据进行分区，在每个分区中对数据按键进行排序。如果有 combiner 函数，则会在排序后的输出上运行，使得 map 的输出结果更加紧凑。
+![mapreduce-shuffle示意图](https://github.com/chinhucs/learn-by-asking/blob/master/img/mapreduce-shuffle.png)
+
+每次内存缓冲区达到阈值溢出时，便会在磁盘创建一个 spill 文件，当最后一个 spill 文件写完之后，会有多个溢出文件，会对多个溢出文件进行合并，形成一个已经分区并排序的大文件。如果有 combiner，在合并多个 spill 文件时，可以减少磁盘 IO 量。
+
+Reduce 端：Reduce 通过 HTTP 的方式从 map 获取数据，reduce 有少量的复制线程，可以并行地从 map 上复制数据。Reduce 可能需要从多个 map 任务中获取数据（通过 MRAppMaster 获取哪些节点有 map 输出），因此只要多个 map 中有一个完成，reduce 便可以从 map 复制数据。
+
+如果 map 的输出数据比较小，会直接复制到内存；如果数据比较大，当达到内存缓冲区阈值时，则会溢出到磁盘，随着磁盘中溢出文件的增加会进行排序合并。最后一次的合并结果作为 reduce 的输入，最后一个合并不一定会合并成一个文件。有合并因子，默认是 10，我们可以自行设置每一趟合并需要合并的文件数。
+
+对已经排序的输出数据的每个键调用 reduce 函数。此阶段的输出直接写入文件系统，一般是 HDFS。一般 reduce 节点也是数据节点，会将第一个副本写入本地磁盘。
