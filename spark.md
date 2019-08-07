@@ -28,3 +28,12 @@ Spark 运行流程
 2. 资源管理器分配 Executor 资源并启动 StandaloneExecutorBackend，Executor 运行情况将随着心跳发送到资源管理器上；
 3. SparkContext 构建成 DAG 图，将 DAG 图分解成 Stage，并把 Taskset 发送给 Task Scheduler。Executor 向 SparkContext 申请 Task，Task Scheduler 将 Task 发放给 Executor 运行同时 SparkContext 将应用程序代码发放给 Executor。
 4. Task 在 Executor 上运行，运行完毕释放所有资源。
+
+
+### 说一下 Spark 的运行模式？
+
+1. Local：本地模式，使用 n 线程
+2. Local Cluster：伪分布式模式，可以开启多个虚拟节点
+3. standalone 模式：部署 Spark 到相关节点
+4. mesos 模式：部署 Spark 与 mesos 到相关节点
+5. yarn 模式：部署 Spark 与 yarn 到相关节点
