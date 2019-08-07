@@ -37,3 +37,28 @@ Spark 运行流程
 3. standalone 模式：部署 Spark 到相关节点
 4. mesos 模式：部署 Spark 与 mesos 到相关节点
 5. yarn 模式：部署 Spark 与 yarn 到相关节点
+
+### RDD 是如何容错的？
+
+### Reduce 如何获取 Map 任务的输出？
+
+首先有 MapOutputTrackerMaster，MapOutputTracker 用于跟踪 Map 阶段任务的输出状态，此状态便于 Reduce 阶段任务获取、地址及中间输出结果，其内部使用 MapStatuses：HashMap<key, Array[mapStatuses]，维护每个 map 的状态。其中 key 为 shuffileid。MapStatus 维护了 map 输出 block 的地址，所以 Reduce 知道如何从 Map 任务中获取数据。
+
+Driver 和 Executor 处理 MapOutputTrackerMaster 的方式有所不同。
+
+如果当前应用程序是 Driver，则创建 MapOutputTrackerMaster，然后创建 MapOutputTrackerMasterActor，并且注册到 ActorSystem 中。
+
+如果当前应用程序是 Executor，则创建 MapOutputTrackerWorker，并从 ActorSystem 中找到 MapOutputTrackerMasterActor。
+
+无论是 Driver 还是 Executor，最后都由 MapOutputTracker 的属性 trackerActor 持有 MapOutputTrackerMasterActor 的引用。Map 任务的状态正是由 Executor 向持有的 MapOutputTrackerMasterActor 发送消息，将 Map 任务状态同步到 MapOutputTracker 的 MapStatuses。
+
+### Spark Map 端计算结果缓存处理并简述 AppendOnlyMap ？
+
+1. Map 端的聚合是利用 AppendOnlyMap 实现。AppendOnlyMap 是 Spark 自己实现的 Map，只能添加数据，不能 remove。该 Map 使用开放定址法中的二次探测法，不用自带的 HashMap 等应该是节省空间，提高性能。数组中 a[i] = keyi，a[i + 1] = valuei，即用两个位置来存储 kv 对。growThreshold = LOAD_FACTOR * capacity，当添加元素超过该值时，数组会进行 grow，capacity 翻倍，同时所有的 kv 都会进行 rehash 重新分配位置。
+
+    首先，根据 key 的 hash 找到位置，如果目标位置的 key 与要查找的 key 不一样，则使用二次探测法继续查找，直到找到为止。
+
+2. Map 端计算结果缓存处理？结合 shuffle 进行理解
+    1. 对计算结果在缓存中执行聚合和排序
+    2. map 不使用缓存也不执行聚合和排序，直接写入存储文件
+    3. 对计算结果简单缓存
