@@ -107,3 +107,21 @@ RDD 分区与数据块关系：
 与 RDD 持久化不同之处是：shuffle 持久化必须是在磁盘中；其次，每一个 RDD 基于磁盘的持久化都会有一个文件，而 shuffle 数据块持久化中，数据块表示的是逻辑上的概念。
 
 Shuffle 有两种方式：将 shuffle 数据块映射为文件；将 shuffle 数据块映射成文件中的一段，可以将分时运行的 map 任务产生的 shuffle 数据块合并到同一个文件中，减少 shuffle 文件的总数。
+
+### 说一下 Spark 中的 shuffle 过程？
+
+有三种方式：hash shuffle（后期优化有 consolidated shuffle）、sort shuffle 和 tungsten-sort shuffle。
+
+第一种：HashShuffle 适合的场景是小数据的场景，对小规模数据的处理效率会比排序后的 Shuffle 高。
+1. Shuffle 输出的 Map 任务会为每个 Reduce 创建对应的 bucket，Map 产生的结果会根据设置的 partitioner 得到对应的 bucketId，然后填充到相应的 bucket 中去。每个 Map 的输出结果可能包含所有的 Reduce 所需要的数据，所以每个 Map 会创建 R 个 bucket（R 是 Reduce 的个数），M 个 Map 总共会创建 M * R 个 bucket。Map 创建的 bucket 其实对应磁盘上的一个文件，Map 的结果写到每个 bucket 中其实就是写到那个磁盘文件中，这个文件也被称为 blockFile，是 Disk Block Manager 管理器通过文件名的 Hash 值对应到本地目录的子目录中创建的。每个 Map 要在节点上创建 R 个磁盘文件用于结果输出，Map 的结果是直接输出到磁盘文件上的。
+2. 有一种对 hash shuffle 的优化是 consolidation shuffle，将 shuffle 数据映射成文件中的一段。这样就可以减少文件的数量。在 consolidation shuffle 中每个 bucket 并非对应一个文件，而是对应文件中的一个 segment 部分。此时有两种方案：1）将内存中的数据按每个 partition 创建一个临时文件，最后溢出到分区文件中后合并；2）在内存中排序合并。Job 的 map 在某个节点上第一次执行，为每个 reduce 创建 bucket 对应的输出文件，把这些文件组织成 shuffleFileGroup，当这次 map 执行完之后，这个 ShuffleFileGroup 可以释放为下次循环利用；当又有 Map 在这个节点上执行时，不需要创建新的 bucket 文件，而是在上次的 ShuffleFileGroup 中取得已经创建的文件继续追加写一个 segment；当前次 map 还没执行完，ShuffleFileGroup 还没有释放，这时如果有新的 map 在这个节点上执行，无法循环利用这个 ShuffleFileGroup，而是只能创建新的 bucket 文件组成新的 ShuffleFileGroup 来写输出。
+
+Reduce 去拖 Map 的输出数据，Spark 提供了两套不同的拉取数据框架：通过 socket 连接去拉取；使用 netty 框架去取数据。Reduce 拖过来的数据会放在一个 HashMap 中，HashMap 中存储的也是 <key, value> 对，key 是 Map 输出的 key，Map 输出对应这个 key 的所有 value 组成 HashMap 的 value。Spark 将 shuffle 取过来的每一个 <key, value> 对插入或者更新到 HashMap 中，来一个一个处理。HashMap 全部放在内存中。
+
+Shuffle 取过来的数据全部放在内存中，对于数据量比较小或者已经在 Map 端做过合并处理的 Shuffle 数据，占用内存空间不会太大，但是对于比如 group by key 这样的操作，Reduce 需要得到 key 对应的所有 value，并将这些 value 组成一个数组放入内存中，这样当数据量比较大时，就需要较多内存。
+
+Spark 意识到在处理数据规模远大于内存空间时所带来的不足，引入了一个具有外部排序的方案。Shuffle 过来的数据先放入内存中，当内存中存储的 <key, value> 对超过 1000 并且内存使用超过 70% 时，判断节点上可用内存如果还足够，则把内存缓冲区大小翻倍，如果可用内存不再够了，则把内存中的 <key, value> 对排序然后写到磁盘文件中。最后把内存缓冲区的数据排序后和那些磁盘文件组成一个最小堆，每次从最小堆中读取最小的数据，这个和 MapReduce 中的 merge 过程类似。
+
+第二种：sorted based shuffle
+
+第三种： sorted based Tungsten
