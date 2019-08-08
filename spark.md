@@ -62,3 +62,41 @@ Driver 和 Executor 处理 MapOutputTrackerMaster 的方式有所不同。
     1. 对计算结果在缓存中执行聚合和排序
     2. map 不使用缓存也不执行聚合和排序，直接写入存储文件
     3. 对计算结果简单缓存
+
+### Spark 任务调度模块？
+
+Spark 应用程序中用户代码是基于 RDD 的一系列操作，这些操作是延迟执行的。在 SparkContext 内部作业的提交是调用 DAGScheduler 的提交接口。DAGScheduler 是面向 stage 的调度，为每个 job 生成 DAG。将作业拆分成具有依赖关系的多个调度阶段（通常根据 shuffle 来划分），每个阶段构建出一组具体的任务，然后以 taskSet 的形式提交给任务调度模块具体执行。DAGScheduler 负责任务的逻辑执行，而 taskScheduler 负责作业的物理调度。包括 job 的提交、取消、获取执行结果、监控调度阶段的状态等。
+
+DAGScheduler 是计算作业与任务之间的依赖关系。DAGScheduler 中作业的发起是通过 submitJob 或者 runJob 开始的。DAGScheduler 是在 SparkContext 初始化中实例化的。DAGScheduler 的事件循环逻辑是通过 Actor System 实现的，内部主要是由偏函数来实现对不同逻辑的处理。
+
+DAGScheduler 启动时，会创建一个 DAGSchedulerEventProcessActor 实例来处理各种 DAGScheduler 事件，主要是利用其 receive 偏函数实现。 DAGSchedulerEventProcessActor 实例会向 ActorSystem 注册。
+1. 调度阶段的拆分：当一个 RDD 操作触发提交操作时，DAGScheduler 从 RDD 链的末端开始，遍历整个 RDD 链，划分调度阶段，并决定各个调度阶段的依赖关系。调度阶段的划分以 shuffleDependency 为依据。
+2. 调度阶段的提交：在划分阶段可以得到多个调度阶段，其中直接发出作业的调度阶段称为 finalStage。DAGScheduler 从 finalStage 生成一个实例，这两者的调度关系进一步存储在映射表中，以便完成时做一些处理工作。具体过程：首先判断该调用阶段所依赖的父调用阶段的结果是否可用，如果父调用阶段结果都可用，则提交该阶段；否则，则尝试迭代提交当前不可用的父调读阶段。在迭代的过程中，所有由于依赖的调度阶段结果不可用而不能提交的阶段会被放入等待队列，等待提交。当某一个调度阶段完成之后，DAGScheduler 会重新扫描等待队列中的调度阶段，检查它们是否还有依赖的调度阶段没有完成。如果没有，则尝试提交这些调度任务。
+3. 任务集的提交：调度阶段的提交最终会转换为一个任务集的提交。DAGScheduler 通过 taskScheduler 提交任务集，这个任务集会触发 taskScheduler 构建一个 taskSetManager 来管理这个任务集的生命周期，负责任务集内部任务的调度。DAGScheduler 阶段的提交到此结束。taskScheduler 会在计算资源的时候，进一步会通过 taskSetManager 调度具体的任务到 Executor 节点上进行运算。taskSetManager 会根据动态本地性调整策略分配任务：如果上一次成功提交任务的时间很长，则会降低本地性的要求，否则提高对本地性的要求。
+4. 状态的监控：主要是 taskScheduler 通过一些回调函数通知 DAGScheduler 具体的 Executor 的生命状态。在 DAGScheduler 中是在 receive 偏函数中进行处理的。
+5. 任务结果的获取：一个具体的任务在 Executor 中执行完毕之后需要以某种形式返回给 DAGScheduler。对于 finalStage 返回的是运算结果本身。但是其他 stage，返回给 DAGScheduler 的是一些 MapState 对象。MapState 维护着 map 的状态信息，包括 map 输出 block 的地址。下一调度阶段可以根据这些信息获取上一级调度阶段的结果。
+
+### Spark 的存储管理？
+
+通信层架构：每个节点 BlockManager 包含三个部分：BlockManagerMaster、BlockManagerMasterActor、BlockManagerSlaveActor。
+
+每个 Executor 上都有一个 BlockManager，都只负责其自身数据的元信息。而 Driver 端的 BlockManager 维护所有的已注册的 BlockManager 信息以及数据元信息。当 Executor 需要获取非本地数据时，需要向 Driver 发送消息获取所需要的非本地数据。这些信息的传输是通过主从节点的 BlockManagerMasterActor 相互通信，传输相应信息。而 BlockManagerSlaveActor 之间也会互相通信，传输 RDD 控制信息。Executor 在初始化时会向主节点注册，主节点会将收到的 BlockManager 及其自身标识存储在哈希表中。每个 BlockManager 中还包括 BlockManagerWork，监听远程数据块存取请求并处理。
+
+存储层架构：分为 RDD 缓存和 shuffle 缓存。RDD 由不同的分区组成。所有的转换操作都是在分区上进行的。存储是 RDD，又是由不同的数据块组成，本质上分区与数据块是等价的。Spark 存储模块中存取数据的最小管理单元是数据块。Spark 可以在内存和磁盘中对 RDD 进行持久化，因此 memstore 与 diskstore 分别对应了内存和磁盘的存储管理。
+
+RDD 分区与数据块关系：
+1. 分区与数据块一一对应
+2. 分区与数据块的对应关系是通过名称上的约定进行的。每个 RDD 都有一个唯一的 ID，每个分区有独立的索引，以 ID + 索引号作为数据块名便自然地建立起了分区与块地映射。
+
+### Spark 的存储管理中的 RDD 持久化？
+
+1. RDD 持久化选项
+* Memory_only：以非持久化的方式存在于内存（默认）
+* Memory_and_disk：以非序列化的方式将 RDD 以 Java 对象的方式存于内存中，当无法容纳时将其存储与磁盘
+* Memory_only_ser：以序列化的方式将 RDD 存于内存
+* disk_only：将 RDD 分区存储于磁盘
+
+提交作业首次执行时，我们可以调用 RDD 提供的 persist 或者 cache 方法进行操作，再次使用该 RDD 时直接从之前的缓存区获得而无需再次进行计算。
+
+2. 具体选项
+* 内存缓存：RDD 中的每一个分区所对应的数据块会被内存缓存 memory store 管理，缓存的内部是一个哈希表：数据块名称为键
