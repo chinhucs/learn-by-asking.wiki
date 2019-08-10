@@ -123,5 +123,15 @@ Shuffle 取过来的数据全部放在内存中，对于数据量比较小或者
 Spark 意识到在处理数据规模远大于内存空间时所带来的不足，引入了一个具有外部排序的方案。Shuffle 过来的数据先放入内存中，当内存中存储的 <key, value> 对超过 1000 并且内存使用超过 70% 时，判断节点上可用内存如果还足够，则把内存缓冲区大小翻倍，如果可用内存不再够了，则把内存中的 <key, value> 对排序然后写到磁盘文件中。最后把内存缓冲区的数据排序后和那些磁盘文件组成一个最小堆，每次从最小堆中读取最小的数据，这个和 MapReduce 中的 merge 过程类似。
 
 第二种：sorted based shuffle
+1. 首先每个 ShuffleMapTask 不会为每个 Reducer 单独生成一个文件，相反，Sorted-based shuffle 会把 Mapper 中每个 ShuffleMapTask 所有的输出数据 Data 只写到一个文件中。因为每个 ShuffleMapTask 中的数据会被分类，所以 Sorted-based Shuffle 使用了 index 文件存储具体 ShuffleMapTask 输出数据在同一个 Data 文件中
+2. 基于 Sort-based 的 Shuffle 会在 Mapper 中的每一个 ShuffleMapTask 中产生两个文件：Data 文件和 Index 文件，其中 Data 文件是存储当前 Task 的 Shuffle 输出的。而 Index 文件中则存储了 Data 文件中的数据通过 Partitioner 的分类信息，此时下一个阶段的 Stage 中的 Task 就是根据这个 Index 文件获取自己所要抓取的上一个 Stage 中的 ShuffleMapTask 产生的数据的，Reducer 就是根据 Index 文件来获取属于自己的数据。
+
+ExternalSorter 是 Spark 的 sort 形式的 shuffle 实现的关键。Sort-based Shuffle 使用它，把 RDD 分区中的数据写入文件。这个类用于对一些 (K, V) 类型的 key-value 对进行排序，如果需要就进行 merge，产生的结果是一些 (K, C) 类型的 key-combiner 对。combiner 就是对同样 key 的 value 进行合并的结果。它首先使用一个 Partitioner 来把 key 分到不同的 partition，然后，如果有必要的话，就把每个 partition 内部的 key 按照一个特定的 Comparator 来进行排序，输出到文件，其中不同的 partition 位于这个文件的不同区域（在字节层面上每个分区是连续的，会有 index 文件存储这个位置信息），这样就适用于 shuffle 时对数据的抓取。把输出的 kv 对写到一个文件，在文件内部，kv 对按照 partition ID 排序，如果需要的话，就对每个 partition 内部的 kv 排序，这个功能是 hash shuffle 不具有的。
+
+默认 Sort-based Shuffle 的几个缺陷：
+1. 如果 Mapper 中 Task 的数量过大，依旧会产生很多小文件，此时在 Shuffle 传递数据的过程中到 Reducer 端，reduce 会需要同时打开大量的记录来进行反序列化，导致大量的内存消耗和 GC 的巨大负担，造成系统缓慢甚至崩溃
+2. 如果需要在分片内也进行排序的话，此时需要进行 Mapper 端和 Reducer 端的两次排序。
+
+涉及问题：
 
 第三种： sorted based Tungsten
