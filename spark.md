@@ -132,6 +132,135 @@ ExternalSorter 是 Spark 的 sort 形式的 shuffle 实现的关键。Sort-based
 1. 如果 Mapper 中 Task 的数量过大，依旧会产生很多小文件，此时在 Shuffle 传递数据的过程中到 Reducer 端，reduce 会需要同时打开大量的记录来进行反序列化，导致大量的内存消耗和 GC 的巨大负担，造成系统缓慢甚至崩溃
 2. 如果需要在分片内也进行排序的话，此时需要进行 Mapper 端和 Reducer 端的两次排序。
 
-涉及问题：
+涉及问题：Sorted-based Shuffle：会产生 2 * M（M 代表了 Mapper 阶段中并行的 Partition 的总数量，其实就是 ShuffleMapTask 的总数量）个 Shuffle 临时文件。
+
+Shuffle 产生的临时文件的数量的变化一次为：
+* Basic Hash Shuffle：M * R
+* Consalidate 方式的 Hash Shuffle：C * R
+* Sort-based Shuffle：2 * M
 
 第三种： sorted based Tungsten
+
+Tungsten-sort 是对普通 sort 的一种优化，排序的不是内容本身，而是内容序列化后字节数组的指针（元数据），把数据的排序转变为了指针数组的排序，实现了直接对序列化后的二进制数据进行排序。由于直接基于二进制数据进行操作，所以在这里没有序列化和反序列化的过程。内存的消耗大大降低，相应的，会极大地减少 GC 的开销。
+
+要做到这种，JVM 的内存管理结构无法完成，所以提出了 Page 的概念。
+
+Page 是由 block 组成的，我们先看一下 Block 的结构，可以看到，除了记录 page 编号外，Block 内部组成是 MemoryLocation。数据一旦进来，就使用 shuffle write 进行序列化，在序列化的二进制的基础上进行排序，这样就可以减少内存的 GC。这种优化需要我们的序列化器可以在不反序列化的情况下重新排序。
+
+当且仅当下面条件都满足时，才会使用新的 Shuffle 方式：
+* Shuffle dependency 不能带有 aggregation 或者输出需要排序
+* Shuffle 文件的数量不能大于 16777216
+* 序列化时，单条记录不能大于 128MB
+
+可以看到，能使用的条件还是挺苛刻的。在写入的过程中，单条记录不能超过 128M，因为每个 page 的最大大小即为 128M。Shuffle 文件的数量：是 partition 的限制，前面的数字 16777216 就是来源于 partition number 使用 24 bit 表示的。
+
+### 说一下 Spark Streaming ？
+
+Sparm Streaming 抽象了离散数据流 DStream，DStream 包括了一组连续的 RDD。这一组连续的 RDD 代表了连续的流式数据。DStream 可以通过实时的输入数据构建，也可以通过 DStream 转化得到。这些 RDD 代表着不同时间段的数据集，我们对 DStream 的各种操作最终会映射到内部的 RDD 上。
+
+Sparm Streaming 中最为重要的是批处理间隔，指的是 Sparm Streaming 以多少时间间隔为单位处理数据。Sparm Streaming 处理数据的单位是一批而不是一条，但是数据的采集确实一条一条进行的，批处理间隔决定了任务提交的频率以及数据处理的延迟。Sparm Streaming 中比较重要的概念是批处理间隔、滑动间隔与窗口间隔。滑动间隔与窗口间隔必须是批处理间隔的整数倍。滑动间隔一般与批处理间隔设置相同，而窗口间隔要大一些。
+
+处理的数据量由窗口间隔决定，而处理数据的间隔由滑动窗口决定。如果批处理间隔为 1，滑动窗口间隔为 2，窗口间隔为 4，则窗口之间会有重叠，批处理间隔的数据可能会被一个或者多个窗口间隔使用，因此数据在 Sparm Streaming 内不会被立即清除，但是 Sparm Streaming 进行了优化，重复数据不会重复处理。
+
+在 Sparm Streaming 中会先设置号批处理间隔（batch duration），当超过批处理间隔的时候就会把采集到的数据汇总起来称为一批数据交给系统去处理。对于窗口操作而言，在其窗口内部会有 N 个批处理数据，批处理数据的大小由窗口间隔（window duration）决定，而窗口间隔指的就是窗口的持续时间，在窗口操作中，只有窗口的长度满足了才会触发批数据的处理。除了窗口的长度，窗口操作还有另一个重要的参数就是滑动间隔（slide duration），它指的是经过多长时间窗口滑动一次形成新的窗口，滑动窗口默认情况下和批次间隔的相同，而窗口间隔一般设置的要比它们两个大。在这里必须注意的一点是滑动间隔和窗口间隔的大小一定得设置为批处理间隔的整数倍。
+
+在 Sparm Streaming 的执行过程中，会构建 DStream 链，最终转化为 Spark 作业提交并执行。
+
+### 说一下 Sparm Streaming 如何处理反压？
+
+Sparm Streaming 程序中当计算过程中出现 batch processing time > batch interval 的情况时，（其中 batch processing time 为实际计算一个批次花费时间，batch interval 为 Sparm Streaming 应用设置的批处理间隔），意味着处理数据的速度小于接收数据的速度，如果这种情况持续过长的时间，会造成数据在内存中堆积，导致 Receiver 所在 Executor 内存溢出等问题（如果设置 StorageLevel 包含 disk，则内存存放不下的数据会溢写至 disk，加大延迟），可以通过设置参数 spark.stream.receiver.maxRate 来限制 Receiver 的数据接收速率，此举虽然可以通过限制接收速率，来适配当前的处理能力，放置内存溢出，但也会引入其他问题。比如：producer 数据生产高于 maxRate，当前集群处理能力也高于 maxRate，则就会造成资源利用率下降等问题。为了更好地协调数据接收速率与资源处理能力，Sparm Streaming 从 v1.5 开始引入反压机制（back-pressure），通过动态控制数据接收速率来适配集群数据处理能力。
+
+Sparm Streaming Backpressure：根据 JobScheduler 反馈作业的执行信息来动态调整 Receiver 数据接收速率。通过属性 "spark.stream.backpressure.enabled" 来控制是否启用 backpressure 机制，默认值 false，即不启用。
+
+### 说一下 Sparm Streaming 支持的输入源有哪些？
+* socketTextStream
+* flumeStream
+* kafkaStream
+* fileStream
+* networkStream
+
+fileStream：监控一个 hdfs 目录，有新文件进入这个目录，获取这个文件的文件名，创建一个 DStream 即可。
+
+### Sparm Streaming 优化？
+
+运行时间优化：
+1. 合理设置批处理时间
+2. 减少数据序列化，反序列化的负担。DStream 同样也能通过 persist() 方法将数据流存放在内存中，默认的持久化方式是 MEMORY_ONLY_SER，也就是在内存中存放诗句同时序列化的方式
+3. 减少因为任务提交和分发所带来的负担：akka 能够有效的确保任务及时分发，但是当批处理间隔非常小时，提交和分发任务的延迟会难以接受
+
+内存使用优化：
+1. 控制 batch size（批处理间隔内的数据量）。Sparm Streaming 会把批处理间隔内接收到的所有数据存放在 Spark 内部的可用内存区域中，因此必须确保当前节点 Spark 的可用内存中至少能容纳这个批处理时间间隔内的所有数据，否则必须增加新的资源以提高集群的处理能力
+2. 及时清理不再使用的数据。前面讲到 Sparm Streaming 会将接收到的数据全部存储到内部可用内存区域中，因此对于处理过的不再需要的数据应及时清理，以确保 Sparm Streaming 有富余的可用内存空间。通过设置合理的 spark.cleaner.ttl 时长来及时清理超时的无用数据，这个参数需要小心设置以免后续操作中所需要的数据被超时错误处理。
+
+### Sparm Streaming 优点、缺点？
+
+优点：Sparm Streaming 会被转化为 Spark 作业执行，由于 Spark 作业依赖 DAGScheduler 和 RDD，所以是粗粒度方式而不是细粒度方式，可以快速处理小批量数据，获得准实时的特性；以 Spark 作业提交和执行，很方便地实现容错机制；DStream 是在 RDD 上的抽象，更容易与 RDD 进行互操作，需要将流式数据与批处理数据结合分析的情况下，非常方便。
+
+缺点：不可避免的延迟
+
+### Spark HashPartitioner 与 RangePartitioner 的实现？
+
+HashPartitioner 分区的原理很简单，对于给定的 key，计算其 hashCode，并除以分区的个数取余，最后返回的值就是这个 key 所属的分区 ID。
+
+从 HashPartitioner 分区的实现原理我们可以看出，其结果可能导致每个分区中数据量的不均匀，极端情况下会导致某些分区拥有 RDD 的全部数据，这显然不是我们需要的。而 RangePartitioner 分区则尽量保证每个分区中数据量的均匀，而且分区与分区之间是有序的，也就是说一个分区中的元素肯定都是比另一个分区内的元素小或者大；但是分区内的元素是不能保证顺序的。简单的说就是将一定范围内的数据映射到某一个分区内。
+
+首先了解蓄水池抽样（Reservior Sampling），这是一个很有趣的问题，它能够在 O(n) 时间内对 n 个数据进行等概率随机抽取，例如：从 1000 个数据中等概率抽取 100 个。另外，如果数据集合的量特别大或者还在增长（相当于位置数据集合总量），该算法依然可以等概率抽样。
+
+首先构建一个可放 k 个元素的蓄水池，将序列的前 k 个元素放入蓄水池中。然后从第 k + 1 个元素开始，以 k/n 的概率来替换掉蓄水池中的某个元素即可。当遍历完所有元素之后，就可以得到随机挑选出的 k 个元素。复杂度为 O(n)。
+
+RangePartitioner 分区器的主要作用就是将一定范围内的数据映射到某一个分区内。该分区器的实现方式主要是通过两个步骤来实现的，第一步：先重整个 RDD 中抽取出样本数据，将样本数据排序，计算出每个分区的最大 key 值，形成一个 Array[key] 类型的数组变量 rangeBounds；第二部：判断 key 在 rangeBounds 中所处的范围，给出该 key 值在下一个 RDD 中的分区 id 下标，该分区器要求 RDD 中的 key 类型必须是可以排序的。
+
+### Spark RDD 的内部数据结构及不足？
+
+RDD 由以下几个部分组成：
+* partitions：partition 集合，一个 RDD 中有多少 data partition
+* dependencies：RDD 依赖关系，即对其他 RDD 的依赖列表
+* compute(partition）：对于给定的数据集，需要做哪些计算，针对每个 partition 的计算函数，即对同一个 RDD 的每个切片的数据使用相同的计算函数
+* preferredLocations：对于 data partition 的位置偏好
+
+RDD 的不足：
+1. 主要不支持细粒度的写操作
+2. 不支持增量迭代计算（计算的时候只计算一部分数据）
+
+### Spark join 的几种形式？
+
+#### 1. Broadcast join
+
+在数据库的常见模型中（比如星形模型或者雪花模型），表一般分为两种：事实表和维度表。维度表一般指固定的、变动较少的表，例如联系人、物品种类等，一般数据有限。而事实表一般记录流水，比如销售清单等，通常随着时间的增长不断膨胀。
+
+因为 join 操作是对两个表中 key 值相同的记录进行拼接，在 SparkSQL 中，对两个表做 join 最直接的方式是先根据 key 分区，再在每个分区中把 key 值相同的记录拿出来做连接操作。但这样就不可避免地涉及到 shuffle，而 shuffle 在 Spark 中是比较耗时的操作，我们应该尽可能地设计 Spark 应用使其避免大量的 shuffle。
+
+当维度表和事实表进行 join 操作时，为了避免 shuffle，我们可以将大小有限的维度表和全部数据分发到每个节点上，供事实表使用。executor 存储维度表的全部数据，一定程度上牺牲了空间，换取 shuffle 操作大量的耗时，这在 SparkSQL 中称作 Broadcast join。
+
+看起来广播是一个比较理想的方案，但它有没有缺点呢？也是很明显的。这个方案只能用于广播较小的表，否则数据的冗余传输就远大于 shuffle 的开销；另外，广播时需要将被广播的表现 collect 到 driver 端，当频繁有广播出现时，对 driver 的内存也是一个考验。
+
+#### 2. Shuffle Hash join
+
+当一侧的表比较小时，我们选择将其广播出去以避免 shuffle，提高性能。但因为被广播的表首先被 collect 到 driver 端，然后被冗余分发到每个 executor 上，所以当表比较大时，采用 Broadcast join 会对 driver 端和 exector 端造成较大的压力。
+
+但由于 Spark 是一个分布式的计算引擎，可以通过分区的形式将大批量的数据划分成 n 份较小的数据集进行并行计算。这种思想应用到 join 上便是 shuffle hash join 了。利用 key 相同必然分区相同的这个原理，SparkSQL 将较大表的 join 分而治之，先将表划分成 n 个分区，再对两个表中相应分区的数据分别进行 hash join。
+
+Shuffle hash join 分为两个步骤：
+* 对两张表分别按照 join keys 进行重分区，即 shuffle，目的是为了让有相同 join keys 值得记录分到对应的分区中。
+* 对对应分区中的数据进行 join，此处先将小表分区构造为一张 hash 表，然后根据大表分区中记录的 join keys 值拿出来进行匹配。
+
+#### 3. 大表与大表之间的 sort merge join
+
+当两个表都非常大时，SparkSQL 采用了一种全新的方案来对表进行 join，即 sort merge join。这种实现方式不用讲一侧数据全部加载后再进行 hash join，但需要在 join 前将数据排序。
+
+首先将两张表按照 join keys 进行了重新 shuffle，保证 join keys 值相同的记录会被分在相应的分区。分区后对每个分区内的数据进行排序，排序后再对相应的分区内的记录进行连接。
+
+因为两个序列都是有序的，从头遍历，碰到 key 相同的就输出；如果不同，左边小就继续取左边，反之取右边。
+
+可以看出，无论分区有多大，sort merge join 都不用把某一侧的数据全部加载到内存中，而是即用即取即丢，从而大大提升了大数据量下 sql join 的稳定性。
+
+### Sparm Streaming 的容错处理？
+
+RDD 的任一分区出现故障，都可以根据依赖的 RDD 恢复过来。由于 Sparm Streaming 中的所有数据的变换操作都是基于 RDD 的，因此只要输入数据集存在，所有的中间结果就可以计算出来。
+
+1. 对于工作节点失效。针对不同的输入源有两种：
+    1. 使用 HDFS 作为输入源：数据存储在 HDFS 上，所有数据都可以被重新计算，不会因为任何失败而丢失
+    2. 使用基于网络接收数的数据源（kafka 等）：接收到的数据会在不同的节点上复制，当一个工作节点失效时，可以从另一份还存在的数据中重新计算，但是当接收数据的节点失效，一部分数据就有可能丢失，此时接收线程会在其他节点上启动继续接收数据。
+2. 驱动节点失效。
+* 主要利用 checkpoint 设置记录点实现驱动节点失效后的恢复。Sparm Streaming 周期性地将 DStream 的元信息写入 HDFS，一旦驱动节点失效，丢失的 StreamContext 可以从已经保存的记录点中恢复出来，并重新启动。
+
