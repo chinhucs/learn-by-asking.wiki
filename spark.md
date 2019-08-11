@@ -264,3 +264,62 @@ RDD 的任一分区出现故障，都可以根据依赖的 RDD 恢复过来。�
 2. 驱动节点失效。
 * 主要利用 checkpoint 设置记录点实现驱动节点失效后的恢复。Sparm Streaming 周期性地将 DStream 的元信息写入 HDFS，一旦驱动节点失效，丢失的 StreamContext 可以从已经保存的记录点中恢复出来，并重新启动。
 
+### Sparm Streaming 与 storm 的区别？
+
+在 Storm 中，先要设计一个用于实时计算的图状结构，我们称之为拓扑（topology）。这个拓扑将会被提交给集群，由集群中的主控节点（master node）分发代码，将任务分配给工作节点（worker node）执行。一个拓扑中包括 spout 和 bolt 两种角色，其中 spout 发送消息，负责将数据流以 tuple 元组的形式发送出去；而 bolt 则将负责转换这些数据流，在 bolt 中可以完成计算、过滤等操作，bolt 自身也可以随机将数据发送给其他 bolt。由 spout 发送出的 tuple 是不可变数组，对应着固定的键值对。
+
+1. 处理模型，延迟
+
+虽然两个框架都具有可扩展性和容错特性，但它们的处理模型有着本质区别。Storm 会对每一次传入处理请求的事件做出响应，而 Sparm Streaming 会对较短时间内的所有请求批量提交来进行一次性处理。因此 Storm 在处理传入请求时延迟可缩短至次秒级，而 Sparm Streaming 可能需要几秒钟的延迟。
+
+2. 容错，数据保证
+
+二者在容错数据保证上做出了各自的权衡。Sparm Streaming 在容错方面提供了对状态计算的很好的支持。在 Storm 中，任一条单独的记录在经过系统时必须可以被追踪到，所以 Storm 仅保证所有记录都会至少处理一次，但是从错误中恢复过来时允许出现重复记录。这意味着可变状态可能被错误的更新两次。
+
+Sparm Streaming 在另一方面，仅需要在处理级别时才进行操作追踪，因此可以有效地保证每个小批量请求（mini-batch）都会被精确处理一次，即便某个节点发生了故障。
+
+3. 吞吐量：Sparm Streaming 大大提高了流式计算的吞吐量
+
+### Spark 中  repartition 与 coalesce 的区别？
+
+repartition 和 coalesce 它们两个都是对 RDD 的分区进行重新划分，repartition 只是 coalesce 接口中 shuffle 为 true 的简易实现。（假设 RDD 由 N 个分区，需要重新划分成 M 分区)
+
+1. N 小于 M。
+
+一般情况下 N 个分区有数据分布不均匀的状况，利用 HashPartitioner 函数将数据重新分区为 M 个，这时需要将 shuffle 设置成 true
+
+2. N 大于 M 且和 M 相差不多。
+
+假如 N 是 1000，M 是 100。那么就可以将 N 个分区中的若干个分区合并成一个新的分区，最终合并为 M 个分区，这时可以将 shuffle 设置为 false，在 shuffle 为 false 的情况下，如果 M > N 时，coalesce 为无效的，不进行 shuffle 过程，父 RDD 和子 RDD 之间是窄依赖关系。
+
+3. N 大于 M 且和 M 相差悬殊。
+
+这时如果将 shuffle 设置为 false，父子 RDD 是窄依赖关系，它们同处在一个 Stage 中，就可能造成 Spark 程序的并行度不够，从而影响性能，如果在 M 为 1 的时候，为了使 coalesce 之前的操作有更好的并行度，可以将 shuffle 设置为 true.
+
+总之，如果 shuffle 为 false 时，如果传入的参数大于现有的分区数目，RDD 的分区数不变，也就是说不经过 shuffle，是无法将 RDD 的分区数变多的。
+
+### 用 Scala 访问控制权限？
+
+private、protected、public
+
+和私有成员类似，Scala 的访问控制比 Java 来说也是稍显严格些。在 Scala 中，由 protected 定义的成员只能由定义该成员和其派生类型访问。而在 Java 中，由 protected 定义的成员可以由同一个包中的其它类型访问。在 Scala 中，可以通过其他方式来实现这个功能。
+
+### Spark 中 persist 与 cache 的区别？
+
+cache() 调用了 persist()。想要知道二者的不同，还需要看一下 persist() 函数：persist() 有一个 StorageLevel 类型的参数，这个表示的是 RDD 的缓存级别。
+
+至此便可得出 cache() 与 persist() 的区别了：cache() 只有一个默认的缓存级别 MEMORY_ONLY，而 persist() 可以根据情况设置其它的缓存级别。
+
+### 讲一下完整的 ETL 过程
+
+ETL 是英文 Extract-Transform-Load 的缩写，用来描述将数据从来源端经过抽取（extract）、转换（transform）、加载（load）至目的端的过程。常见于数据仓库开发中将数据由业务系统归集到数据仓库（DW）或者数据集市的过程。在 ETL 三个部分中，花费时间最长的是“T”(Transform，清洗、转换)的部分，一般情况下这部分工作量是整个 ETL 的 2/3。
+
+[ETL 详解](https://www.cnblogs.com/yjd_hycf_space/p/7772722.html)
+
+### flume 如何采集数据？
+
+Flume 的结构主要分为三部分：source、channel 以及 sink。其中 source 为源头，负责采集日志；channel 为通道，负责传输和暂时存储；sink 为目的地，将采集的日志保存起来。在真正日志采集过程中，根据待采集日志的类型以及存储需求，选择相应的类型的 source、channel 和 sink 进行配置，从而将日志采集并且保存起来。
+
+### Tachyon ?
+
+是一种内存文件系统，很好地解决各种作业之间的数据共享问题。利用堆外内存，避免了 GC 带来的延迟并解决进程间的数据共享。Spark 的 shuffle 从远端下载数据，将中间结果写入磁盘效率低下。
