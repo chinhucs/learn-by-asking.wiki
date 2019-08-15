@@ -29,6 +29,29 @@ Spark 运行流程
 3. SparkContext 构建成 DAG 图，将 DAG 图分解成 Stage，并把 Taskset 发送给 Task Scheduler。Executor 向 SparkContext 申请 Task，Task Scheduler 将 Task 发放给 Executor 运行同时 SparkContext 将应用程序代码发放给 Executor。
 4. Task 在 Executor 上运行，运行完毕释放所有资源。
 
+### 请说以下 Spark 的 RDD？
+
+RDD，Resilient Distributed Datasets（弹性分布式数据集）。总体上来说，每个 Spark 应用程序都包含一个驱动器（driver）程序，驱动器程序运行用户的 main 函数，并在集群上执行各种并行操作。Spark 最重要的一个抽象概念就是弹性分布式数据集（resilient distributed dataset – RDD）, RDD 是一个可分区的元素集合，这些元素分布在集群的各个节点上，并且可以在这些元素上执行并行操作。RDD 通常是通过 HDFS（或者 Hadoop 支持的其它文件系统）上的文件，或者驱动器中的 Scala 集合对象来创建或转换得到；其次，用户也可以请求 Spark 将 RDD 持久化到内存里，以便在不同的并行操作里复用之；最后，RDD 具备容错性，可以从节点失败中自动恢复。
+
+RDD 是一个粗粒度的操作数据（即对于很多相同的数据项使用同一种操作，如 map/filter/join），每一个 RDD 分区的多少涉及对这个 RDD 进行并行计算的粒度，每一个 RDD 分区的计算操作都在一个单独的任务中被执行。对于每一个 RDD 的计算都是以分区为单位的。RDD 存在两种依赖关系：窄依赖和宽依赖。
+
+窄依赖：每一个父 RDD 的分区只能被子 RDD 的一个分区使用。换句话说，父 RDD 中，一个分区内的数据是不能被分割的，必须整个交付给子 RDD 中的一个分区。
+
+宽依赖：每一个父 RDD 的分区可以被子 RDD 的多个分区使用，会产生 shuffle。因为父 RDD 中一个分区内的数据会被分割，发送给子 RDD 的所有分区，因此宽依赖也意味着父 RDD 与子 RDD 之间存在着 Shuffle 过程。
+
+Spark 中之所以明确指定有窄依赖和宽依赖，是因为：
+1. 窄依赖可以是作业以流水线的形式执行，相反的宽依赖，则需要首先计算好所有父分区数据，然后在节点之间进行 Shuffle，这与 MapReduce 类似。
+2. 对于窄依赖，计算节点失效后恢复更加有效，只需要重新计算父节点的一个分区即可，相反，宽依赖需要计算父 RDD 的多个分区重新计算，代价较大。
+
+RDD 的分区函数：HashPartitioner() 与 RangePartitioner()，且 partitioner 这个属性只存在于 key, value 类型的 RDD 中。
+
+### 自己实现一个 RDD，需要实现哪些函数或者部分？
+
+RDD 由以下几个主要部分组成：
+* partitions：partition 集合，一个 RDD 中有多少 data partition
+* dependencies：RDD 依赖关系，即对其他 RDD 的依赖列表
+* compute（partition）：对于给定的数据集，需要做哪些计算，针对每个 partition 的计算函数，即同一个 RDD 的每个切片的数据使用相同的计算函数。
+* prefferredLocations：对于 data partition 的位置偏好
 
 ### 说一下 Spark 的运行模式？
 
