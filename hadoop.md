@@ -261,6 +261,22 @@ yarn 主要由 ResourceManager、NodeManager、ApplicationMaster 构成。
 
 yarn 总体上仍然是 Master/Slave 结构，在整个资源管理框架中，ResourceManager 为 Master，NodeManager 为 Slave，ResourceManager 负责对各个 NodeManager 上的资源进行统一管理和调度。当用户提交一个应用程序时，需要提供一个用以跟踪和管理这个应用程序的 ApplicationMaster，它负责向 ResourceManager 申请资源，并要求 NodeManager 启动可以占用一定资源的任务。由于不同的 ApplicationMaster 被分布到不同的节点上，因此它们之间不会相互影响。
 
+### 以 MR 的任务为例，讲一下 YARN 的整个过程
+
+Yarn 中主要角色包括：ResourceManager、ApplicationMaster、NodeManager
+* ResourceManager：启动每一个 Job 所属的 ApplicationMaster，另外监控 ApplicationMaster 以及 NodeManager 的存在情况，并且负责协调集群上计算资源的分配。
+* ApplicationMaster：每个 Job 有一个 ApplicationMaster，负责运行 MapReduce 任务，并负责报告任务状态
+* NodeManager：负责启动和管理节点中的容器
+
+1. 客户端向 ResourceManager 发送 Job 请求，客户端产生 Runjar 进程与 ResourceManager 通过 RPC 通信
+2. ResourceManager 向客户端返回 Job 相关的资源的提交路径以及 jobID
+3. 客户端将 Job 相关的资源提交到相应的共享文件系统的路径下。
+4. 客户端向 ResourceManager 提交 Job
+5. ResourceManager 进程对该作业进行初始化，创建多个对象对作业进行跟踪
+6. 该 ApplicationMaster 进程对作业进行初始化，创建多个对象对作业进行跟踪
+7. ApplicationMaster 从共享文件系统中获得计算得到的输入分片（只获取分片信息，不需要 jar 等相关资源），为每一个分片创建一个 map 以及指定数量的 reduce 对象。之后 ApplicationMaster 决定如何运行构成 MapReduce 作业的各个任务，如果作业很小，则与 ApplicationMaster 在同一个 JVM 上运行
+8. 如果作业很大，则 ApplicationMaster 会为所有 map 任务和 reduce 任务向 ResourceManager 发起申请容器资源请求。请求中包含了 map 任务的数据本地化信息以及输入分片等信息。
+
 ### HDFS 常用工具
 
 1. dfsadmin 工具：查看 hdfs 状态信息或者在 hdfs 上执行管理操作。以 hdfs dfsadmin 形式调用，且需要超级用户权限。
