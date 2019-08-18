@@ -96,9 +96,7 @@ Paxos 算法是一种基于消息传递的且具有高度容错性的一种算�
 
 ##### prepare 阶段：
 
-Proposer 提出编号为 N 的提案，然后向 Acceptor 集合发送 Prepare 请求。Acceptor 做出反馈：保证不会再接受编号比 N 小的提案；如果 Acceptor 已经批准过某提案，会向 proposer 返回已经批准的编号最大的提案的 value 值。
-
-如果 Acceptor 收到了一个编号为 N 的请求且编号大于 Acceptor 已经响应的所有 prepare 请求的编号，则它会将自己已批准过的编号最大的提案值反馈给 proposer，同时 Acceptor 承诺不会再接受比 N 小的提案（优化：忽略编号小于已经批准的提案的请求）。
+Proposer 提出编号为 N 的提案，然后向 Acceptor 集合发送 Prepare 请求。Acceptor 做出反馈：保证不会再接受编号比 N 小的提案（优化：忽略编号小于已经批准的提案的请求）；如果 Acceptor 已经批准过某提案，会向 proposer 返回已经批准的编号最大的提案的 value 值。
 
 如果 proposer 收到了集合至少一半的响应，则会发送一个针对 [N, V] 的 accept 请求给 Acceptor。V 为收到的所有响应中编号最大的提案的值。如果响应不包括值，则可以由 proposer 任意选择值。
 
