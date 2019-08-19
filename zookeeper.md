@@ -105,6 +105,7 @@ Proposer 提出编号为 N 的提案，然后向 Acceptor 集合发送 Prepare �
 Acceptor 收到 accept 请求后，只要未收到任何编号大于 N 的 prepare 请求，则通过该提案（accept 阶段接受提案的要求）。
 
 learner 学习策略三种：
+![learner三种学习策略](https://github.com/chinhucs/learn-by-asking/blob/master/img/three-method-paxos-learner.png)
 
 优化：为了避免死循环，比如两个 proposer 一次提出一系列编号递增的提案。可以产生一个主 proposer，提案只能由主 proposer 负责提出。
 
