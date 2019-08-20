@@ -255,3 +255,12 @@ master 选举：临时节点。如果通过关系型数据库的话，当 master
 
 1. 保证数据一致性有两种情况：第一重新选取 leader 之后的数据同步；第二 leader 处理完事务请求后与 follower 保持数据同步
 2. 首先分三个角色，事务请求全部由 leader 处理。当 leader 收到请求后，将请求事务转化为事务 proposal，由于 leader 会为每一个 follower 创建一个队列，将该事务放入响应队列，保证事务的顺序性。之后会向队列中顺序向其他节点广播该提案，follower 收到后会将其以事务的形式写入本地日志中，并向 leader 发送反馈 ack。leader 会等待其他 follower 的回复，当收到一半以上的 follower 响应时，leader 会向其他节点发送 commit 消息，同时 leader 提交该提案。
+
+### 简述 paxos 算法与 ZAB 协议的联系与区别？
+
+相似之处：
+1. 都有类似于 leader 的角色负责协调集群
+2. leader 或者 proposer 都是只要集群中超过一半的 follower 做出正确的反馈则提交事务
+3. zab 于 paxos 的事务或者提案都有一个 epoch 周期，即选举周期。
+
+区别：zab 协议和 paxos 算法的本质区别在于，两者的设计目标不太一样。zab 协议主要用于构建一个高可用的分布式数据主备系统，例如 zookeeper，而 paxos 算法则是用于实现分布式一致性。
