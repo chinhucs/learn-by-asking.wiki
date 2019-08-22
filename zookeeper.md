@@ -264,3 +264,9 @@ master 选举：临时节点。如果通过关系型数据库的话，当 master
 3. zab 于 paxos 的事务或者提案都有一个 epoch 周期，即选举周期。
 
 区别：zab 协议和 paxos 算法的本质区别在于，两者的设计目标不太一样。zab 协议主要用于构建一个高可用的分布式数据主备系统，例如 zookeeper，而 paxos 算法则是用于实现分布式一致性。
+
+### 简述 zookeeper 的内存模型
+
+zookeeper 像一个内存数据库，在内存中的模型是基于树的结构。主要由 dataTree 和 dataNode 组成。其中 dataTree 是整个树的核心，它是一个独立的组件，不与任何网络、客户端以及请求事务相关。dataTree 中以 CurrentHashMap 的形式存储着这个树的所有节点及其对应的路径，对于临时节点单独放在一个 CurrentHashMap 中。dataNode 是最小的存储单元，保存着节点的数据、ACL、父节点和子节点列表。
+
+对目标节点的查找并不是使用树的结构层层查找，而是在 CurrentHashMap 中根据路径名查找 DataNode，提高了查找效率。
