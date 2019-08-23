@@ -25,3 +25,26 @@ blockCache 实现的机制是分级缓存，避免缓存之间的相互影响。
 一部分作为 memStore，主要用来写；另外一部分作为 blockCache，主要用于读
 
 读请求先到 memStore 中查数据，查不到就到 blockCache 中查，再查不到就会到磁盘上读，并把读的结果放入 blockCache。由于 blockCache 采用的是 LRU 策略，因此 blockCache 达到上限（heapSize * hfile.block.cache.size * 0.85）之后，会启动淘汰机制，淘汰掉最老的一批数据。一个 regionserver 上有一个 blockCache 和 N 个 memStore。
+
+### Hbase 中 master 进行负载均衡的算法？
+
+全局、随机、批量启动
+
+### 简述 Hbase 的特点
+
+1. Hbase 是一个分布式的基于列式存储的数据库，基于 Hadoop 的 hdfs 存储，zookeeper 进行管理
+2. Hbase 适合存储半结构化或非结构化数据，对于数据结构字段不够确定或者杂乱无章很难按一个概念去抽取的数据
+3. Hbase 为 null 的记录不会被存储
+4. 基于的表包含 rowkey，时间戳，列族。新写入数据时，时间戳更新，同时可以查询到以前的版本
+5. Hbase 是主从架构。Hmaster 作为主节点，HregionServer 作为从节点
+
+### Hbase 表中新建列对行键有什么影响？
+
+1. 增加行键的冗余
+2. Hbase 的 flush 与 compact 时以 region 为单位
+
+### 在 Hbase 中 regionserver 发生故障后的处理过程？
+
+每个 regionserver 都有一个 HLog 对象，每次用户的请求写入 memStore 之前会先写入 HLog 对象，当 HLog 对象写满会被 flush 到磁盘。当 regionserver 发生故障时，zookeeper 不能通过心跳与 regionserver 保持通信，则会删除 regionserver 节点。Master 通过 watcher 感知到之后，首先会处理 HLog，将其中的不同 region 的 log 拆分到不同的 region 目录中，然后将 region 重新分配，分配这些 region 的 regionserver 机器，在加载 region 的过程中发现有 HLog，先将 HLog 中的数据放入 memStore，然后再 flush 到 HFile，完成数据的恢复。
+
+Hregion 迁移是要下线，会暂时不可用，但是速度快，不会对数据的读写造成影响。
