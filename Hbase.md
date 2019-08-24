@@ -48,3 +48,41 @@ blockCache 实现的机制是分级缓存，避免缓存之间的相互影响。
 每个 regionserver 都有一个 HLog 对象，每次用户的请求写入 memStore 之前会先写入 HLog 对象，当 HLog 对象写满会被 flush 到磁盘。当 regionserver 发生故障时，zookeeper 不能通过心跳与 regionserver 保持通信，则会删除 regionserver 节点。Master 通过 watcher 感知到之后，首先会处理 HLog，将其中的不同 region 的 log 拆分到不同的 region 目录中，然后将 region 重新分配，分配这些 region 的 regionserver 机器，在加载 region 的过程中发现有 HLog，先将 HLog 中的数据放入 memStore，然后再 flush 到 HFile，完成数据的恢复。
 
 Hregion 迁移是要下线，会暂时不可用，但是速度快，不会对数据的读写造成影响。
+
+### Hbase region 切分过程？
+
+需根据 Hbase 的目录结构来分析，该过程完成迅速，只是在为 region 创建两个引用文件，每个持有原 region 的一半。
+1. 首先 regionserver 在父 region 下创建切分目录，当创建成功后会关闭该 region
+2. 在切分目录下创建相应的文件结构：两个子 region 目录以及引用文件，每个引用文件指向原始 region 的一半记录。若此过程成功，则将两个子 region 目录移动至表目录下。同时 meta 表进行更新，表示父 region 已经被切分，避免再被错误打开
+3. 开启多个线程异步将原始 region 的数据真正地写成两半，取代引用文件，发生在子 region 的 temp 目录下。一旦文件生成，则替代引用文件。
+4. 当切分完成后，原 region 被删除。Master 收到这次切分的通知后根据 regionserver 的负载情况选择是否进行 region 迁移
+
+### Hbase 合并过程？
+
+memStore 的 flush 操作会逐渐增加磁盘上的文件目录数，当文件数量达到一定程度后，会将这些文件合并成规模更少但更大的文件。当最大的文件超过了设置的阈值后，会进行 region 切分。
+
+包括两种合并：大合并与小合并
+
+小合并：将一些小文件合并成更大的文件。合并文件的数量可以通过配置文件设置。也可以设置合并的文件的最大 size，超过该 size 的会被 compaction 排除在外。
+
+大合并：会将所有的文件合并成一个。
+
+### 介绍 Hbase 过滤器
+
+Hbase 通过过滤器减少网络传输的数据，过滤器在 regionserver 发生作用，数据仍然需要从磁盘读入 regionserver，因为 Hbase 表里存储大量的数据，网络 IO 的节省更有意义。如果先读出所有数据传到客户端再过滤出有用数据，开销很大。主要包括六种：
+* 比较器：比较器包括多种，一般与其他过滤器结合使用，比如列值过滤器 singleColumnValueFilter，常用的包括：
+    * BinaryComparator：按照字典序比较 byte 数据值
+    * BinaryPrefixComparator：前缀比较器，只是比较左端的数据是否相同，即前缀是否相同
+    * RegexStringComparator：提供一个正则的比较器，仅支持 EQUAL 和 非 EQUAL
+    * SubstringComparator：判断提供的子串是否出现在 value 中
+* 列值过滤器：singleColumnValueFilter 用于测试列值相等、不等、范围等情况。比如检查列值和 "myValue" 相等的查询
+* 键值元数据过滤器：与比较器配合使用，评估一行的键是否存在
+    * FamilyFilter：用于过滤列族，一般在 scan 过程中设置某些列族来实现，并不直接使用该过滤器
+    * QualifierFilter：用于列名过滤
+    * ColumnPrefiFilter：用于列名前缀过滤
+* 行键过滤器：RowFilter 是用来对 rowkey 进行过滤的
+* 功能过滤器：
+    * PageFilter：按行分页
+    * KeyOnlyFilter：只返回每行的行键，值全部为空
+    * FirstKeyOnlyFilter：如果你只想返回的结果集中只包含第一列的数据，那么这个过滤器能够满足你的要求。它在找到每行的第一列之后就会停止扫描，从而使扫描的性能也得到了一定的提升
+* 布隆过滤器
