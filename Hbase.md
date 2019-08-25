@@ -93,4 +93,10 @@ Hbase 通过过滤器减少网络传输的数据，过滤器在 regionserver 发
 
 ### Hbase 协处理器（coprocessor）
 
-思想：把处理的复杂的代码分发到各个 regionserver，使大部分的计算可以在服务器端，或者扫描的时候完成，提高效率。
+思想：把处理的复杂的代码分发到各个 regionserver，使大部分的计算可以在服务器端，或者扫描的时候完成，提高效率。比如对于一些聚合操作，如果将计算推送到服务器端，服务器直接操作数据，避免通信开销，可以提高扫描器的效率。协处理器有两种：observer 与 endpoint。每种协处理器都有一个优先级：system/user，system 的优先级永远高于 user。优先级决定处理器的执行顺序：每个协处理器都有自己的处理环境。协处理器可以被全局加载，作用在所有表和 region 上，是系统级协处理器；或者是管理员能指定协处理器工作在一个表的所有 region 上，是基于表的，表级协处理器。
+
+协处理器有两种：一种是 observer，即观察者，类似于触发器，支持插入用户代码，重写向上调用方法，类似于传统数据库的触发器。为了理解 observer 协处理器，先来理解一个请求的生命周期是有帮助的。一个请求从客户端开始，创建一个请求对象，在 HTableInterface 实现上调用合适的方法。例如，创建一个 Put 实例，调用 put() 方法。HBase 客户端基于行键定位到应该接收该 Put 的 regionserver，发起 RPC 调用。RegionServer 收到 Put，把它转交给合适的 region。该 Region 处理该请求，然后构造一个返回给客户端的回应。Observer 位于客户端和 HBase 之间，在这个过程发生时修改数据访问。你可以在每个 get 命令后运行一个 observer，修改返回给客户端的结果，或者你可以在一个 put 命令后运行一个 observer，在客户端写入 HBase 的数据存入硬盘之前执行操作。多个 observer 可以同时被登记，它们按照优先级次序被执行。CoprocessorHost 类代表 region 管理 observer 的登记和执行。支持多种回调：preopen(), postopen(), preget(), preput(), postput() 等。
+
+另一种是 endpoint，即端点，类似于存储过程，终端是动态 RPC 插件的接口，它的实现代码被安装在服务器端，从而能够通过 HBase RPC 唤醒。客户端可以在任意时候调用一个终端，它们的实现代码会被目标 region 远程执行，结果会返回到客户端，这个过程类似于轻量级 mapreduce 任务：map 是 endpoint 的执行端，在 regionserver 的每个目标 region 上执行，reduce 是最终的聚合。Endpoint 扫描 region 中指定的列，并聚合这些值，并返回给客户端，客户端收集这些部分聚合的结果并返回给远端的 endpoint 调用，将这些结果相加，得到基于全表的最终结果。
+
+协处理器提供了一些新特征：二级索引，复杂过滤器和权限控制。
