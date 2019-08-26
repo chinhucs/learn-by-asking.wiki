@@ -128,7 +128,7 @@ volatile 关键字解决的是内存可见性的问题，会使得所有对 vola
 
 #### volatile 和 synchronized 的区别
 
-1. volatile 本质是高速 JVM 当前变量在寄存器（工作内存）中的值是不确定的，需要从主存中读取；synchronized 则是锁定当前变量，只有当前线程可以访问该变量，其他线程被阻塞。
+1. volatile 本质是告诉 JVM 当前变量在寄存器（工作内存）中的值是不确定的，需要从主存中读取；synchronized 则是锁定当前变量，只有当前线程可以访问该变量，其他线程被阻塞。
 2. volatile 仅能使用在变量级别，synchronized 则可以使用在变量、方法和类级别。
 3. volatile 仅能实现变量的修改可见性，但不具备原子特性，而 synchronized 则可以保证变量的修改可见性和原子性。
 4. volatile 不会造成线程的阻塞，而 synchronized 可能会造成线程的阻塞。
