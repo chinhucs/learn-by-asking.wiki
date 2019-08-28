@@ -110,7 +110,7 @@ Java 线程通信最常用的三种方式：
 
 Condition 的作用是对锁进行更精确的控制。Condition 中的 await() 方法相当于 Object 的 wait() 方法，Condition 中的 sinal() 方法相当于 Object 的 notify() 方法，Condition 中的 signalAll() 相当于 Object 的 notifyAll() 方法。不同的是，Object 中的 wait()，notify()，notifyAll() 方法是和同步锁（synchronized 关键字）捆绑使用的；而 Condition 是需要和互斥锁/共享锁捆绑使用的。
 
-在使用 notify() 方法进行通知时，被通知的线程却是由 JVM 随机选择的，而 ReentrantLock 和 Condition 类结合使用可以达到有选择性的进行线程通知，在调度上更加灵活。对于同一个锁，可以创建多个 Condition，在不同的情况下使用不同的 Conditon。例如多线程读/写一个缓冲区：当向缓冲区写入数据之后，唤醒读线程；当从缓冲区读出数据之后，唤醒写线程；并且当缓冲区满的时候，写线程需要等待；当缓冲区为空时，读线程需要等待。如果采用 Object 类中的 wait(), notify(), notifyAll() 实现该缓冲区，当像缓冲区写入数据唤醒读线程时，不可能通过 notify() 或 notifyAll() 明确地指定唤醒读线程，而只能通过 notifyAll 唤醒所有线程（但是 notifyAll() 无法区分唤醒的线程是读线程还是写线程）。但是，通过 Condition，就能明确地指定唤醒读线程。
+在使用 notify() 方法进行通知时，被通知的线程却是由 JVM 随机选择的，而 ReentrantLock 和 Condition 类结合使用可以达到有选择性的进行线程通知，在调度上更加灵活。对于同一个锁，可以创建多个 Condition，在不同的情况下使用不同的 Conditon。例如多线程读/写一个缓冲区：当向缓冲区写入数据之后，唤醒读线程；当从缓冲区读出数据之后，唤醒写线程；并且当缓冲区满的时候，写线程需要等待；当缓冲区为空时，读线程需要等待。如果采用 Object 类中的 wait(), notify(), notifyAll() 实现该缓冲区，当向缓冲区写入数据唤醒读线程时，不可能通过 notify() 或 notifyAll() 明确地指定唤醒读线程，而只能通过 notifyAll 唤醒所有线程（但是 notifyAll() 无法区分唤醒的线程是读线程还是写线程）。但是，通过 Condition，就能明确地指定唤醒读线程。
 
 ### 介绍一下 ReentrantLock
 
