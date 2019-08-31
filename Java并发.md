@@ -247,7 +247,7 @@ synchronized 的底层实现主要依靠 Lock-Free（CAS）的队列，基本思
 
 新请求锁的线程将首先被加入到 ConetentionList 中，当某个拥有锁的线程（Owner 状态）调用 unlock 之后，如果发现 EntryList 为空则从ContentionList 中移动线程到 EntryList，下面说明下 ContentionList 和 EntryList 的实现方式：
 
-ContentionList 虚拟队列。ContentionList 并不是一个真正的 Queue，而只是一个虚拟队列，原因在于 ContentionList 是由 Node 及其next 指 针逻辑构成，并不存在一个 Queue 的数据结构。ContentionList 是一个后进先出（LIFO）的队列，每次新加入 Node 时都会在队头进行， 通过 CAS 改变第一个节点的的指针为新增节点，同时设置新增节点的 next 指向后续节点，而取得操作则发生在队尾。显然，该结构其实是个Lock- Free 的队列。
+ContentionList 虚拟队列。ContentionList 并不是一个真正的 Queue，而只是一个虚拟队列，原因在于 ContentionList 是由 Node 及其next 指 针逻辑构成，并不存在一个 Queue 的数据结构。ContentionList 是一个先进先出（FIFO）的队列，每次新加入 Node 时都会在队头进行， 通过 CAS 改变第一个节点的的指针为新增节点，同时设置新增节点的 next 指向后续节点，而取的操作则发生在队尾。显然，该结构其实是个Lock- Free 的队列。
 
 EntryList。EntryList 与ContentionList 逻辑上同属等待队列，ContentionList 会被线程并发访问，为了降低对 ContentionList 队尾的争用，而建立 EntryList。Owner 线程在 unlock 时会从 ContentionList 中迁移线程到 EntryList，并会指定 EntryList 中的某个线程（一般为 Head）为 Ready（OnDeck）线程。Owner 线程并不是把锁传递给 OnDeck 线程，只是把竞争锁的权利交给 OnDeck，OnDeck 线程需要重新竞争锁。这样做虽然牺牲了一定的公平性，但极大的提高了整体吞吐量，在 Hotspot 中把 OnDeck 的选择行为称之为“竞争切换”。
 
