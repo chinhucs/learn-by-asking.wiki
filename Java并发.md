@@ -264,7 +264,7 @@ OnDeck 线程获得锁后即变为 owner 线程，无法获得锁则会依然留
 ### CAS 底层实现原理
 
 CAS为什么会引入本地延迟？这要从SMP（对称多处理器）架构说起，下图大概表明了SMP的结构：
-![SMP（对称多处理器）架构](https://github.com/chinhucs/learn-by-asking/blob/master/img/monitor-structure.png)
+![SMP（对称多处理器）架构](https://github.com/chinhucs/learn-by-asking/blob/master/img/smp-structure.png)
 其意思是所有的 CPU 会共享一条系统总线（BUS），靠此总线连接主存。每个核都有自己的一级缓存，各核相对于 BUS 对称分布，因此这种结构称为“对称多处理器”。
 
 而 CAS 的全称为 Compare-And-Swap，是一条 CPU 的原子指令，其作用是让 CPU 比较后原子地更新某个位置的值，经过调查发现， 其实现方式是基于硬件平台的汇编指令，就是说 CAS 是靠硬件实现的，JVM 只是封装了汇编调用，那些 AtomicInteger 类便是使用了这些封装后的 接口。
