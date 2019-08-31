@@ -125,6 +125,7 @@ Java 虚拟机一般使用 Java 类的流程为：首先将开发者编写的 Ja
 ### 双亲委派模型
 
 ![双亲委派模型](https://github.com/chinhucs/learn-by-asking/blob/master/img/parents-delegaton-model.png)
+
 Java 中的类加载器主要用于实现类的加载，Java 中的类和加载它的类加载器一起唯一确定类在 JVM 中的唯一性。系统提供了三种类加载器：启动类加载器（Bootstrap ClassLoader）、扩展类加载器（Extension ClassLoader）、应用类加载器（Application ClassLoader）。
 * 启动类加载器：用 C++ 实现的，是 JVM 的一部分，其他类加载器都是用 Java 实现的，是独立于 JVM 的。主要负责加载 JAVA_HOME 下的 lib 目录下的类库或被 Xbootclasspath 参数指定的路径下的类库，应用程序不能直接使用该类加载器。
 * 扩展类加载器：负责加载 JAVA_HOME 下的 lib/ext 下的类或者类系统变量 java.ext.dirs 指定的路径下的类库，开发者可以直接使用该加载器。
