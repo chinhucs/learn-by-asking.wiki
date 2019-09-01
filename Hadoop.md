@@ -44,31 +44,29 @@ recoverBlock()：用于客户端在向数据块写入数据的过程中，如果
 
 数据节点与名字节点之间的通信，数据节点是客户端，名字节点是服务器端。
 
-Namenode 维护整个文件系统的文件目录树以及文件对应的数据块信息，这些存于 Namenode 的本地文件系统中。而数据块所在的数据节点信息是在 Namenode 每次启动时重建的。Datanode 在启动后需要向 Namenode 汇报自己当前存储的数据块信息，后续工作过程也会不断向 Namenode 更新数据块信息。
+Namenode 维护整个文件系统的文件目录树，以及每个文件对应的数据块列表，这些存储于本地文件系统中。而 HDFS 工作时需要的数据块所在的数据节点信息，则在名字节点每次启动时都会重建。Datanode 在启动后需要向 Namenode 汇报自己当前存储的数据块信息，后续工作过程也会不断向 Namenode 更新数据块信息。
 
 #### 1. 基础类：DatanodeRegistration 类 和 NameSpaceInfo 类
 
-DatanodeID 唯一确定集群中的 Datanode。DatanodeRegistration 类继承自 DatanodeID，同时增加了成员变量 StorageInfo。StorageInfo 是一个类，记录的是整个 HDFS 集群的信息，和数据节点无关。StorageInfo 包括三个成员变量：layoutVersion（从 storage 文件中读出，是 HDFS 文件结构布局）、namespaceID（存储的 namespace id）、cTime（创建的时间戳）。
+DatanodeID 唯一确定集群中的一个 Datanode。DatanodeRegistration 类继承自 DatanodeID，同时增加了成员变量 StorageInfo。StorageInfo 是一个类，记录的是整个 HDFS 集群的信息，和数据节点无关。StorageInfo 包括三个成员变量：layoutVersion（保存了 HDFS 存储系统信息结构的版本号）、namespaceID（存储系统的唯一标识符）、cTime（该存储系统的创建时间）。
 
-NameSpaceInfo 继承自 StorageInfo，增加了系统升级前的版本检测的成员变量 distributedUpgradeVersion 以及系统架构的版本号 subversion。
+NameSpaceInfo 继承自 StorageInfo，引入了 buildVersion 和 distributedUpgradeVersion。buildVersion 保存了系统构建的（subversion）版本号，distributedUpgradeVersion 则用于数据节点升级前进行的版本检查。NamespaceInfo 中包含的信息是整个 HDFS 集群的信息，和具体的数据节点没有关系。
 
 #### 2. 握手、注册以及数据块上报和心跳
 
-Datanode 启动后过程：握手--注册--上报数据块信息--心跳。过程详解如下：
+数据节点启动时，会和名字节点先进行握手，使用的是 DatanodeProtocol 接口的无参数方法 versionRequest()，该方法返回一个 NameSpaceInfo 对象。数据节点的启动，可以是一般启动，也可以是为了升级而启动，如果是为了升级而启动，则不会有后续的数据节点注册。同时，握手时会检查名字节点数据节点的构建版本号是否一致，如不同会导致数据节点退出。
 
-Datanode 启动时，会先通过 versionRequest 无参数方法向 Namenode 进行握手，该方法返回一个 NameSpaceInfo 对象，检查 Datanode 与 Namenode 的构建版本号是否一致，如不同则 Datanode 节点退出。构建版本号即 HDFS 版本号是否一致。
+注册是数据节点投入正常工作前需要进行的必要步骤，数据节点通过远程方法 DatanodeProtocol.register() 向名字节点注册，其输入参数是一个 DatanodeRegistration 对象，该对象提供了进行注册的数据节点标识 DataNodeID 和存储系统信息 StorageInfo，同时返回一个 DatanodeRegistration 对象，携带了对应的信息，供 Datanode 后续处理逻辑使用。
 
-握手之后，Datanode 会向 Namenode 进行注册，通过 DatanodeProtocol.register() 方法。输入参数是一个 DatanodeRegistration，同时返回一个 DatanodeRegistration，便于 Datanode 后续逻辑处理。DatanodeRegistration 可以用于检查数据节点标志 DatanodeID 和存储系统信息 storageInfo，检查是否属于同一个 HDFS 集群。
+注册成功之后，数据节点通过 DatanodeProtocol 中的 blockReport() 方法上报它所管理的全部数据块信息，帮助名字节点建立数据块和数据节点的映射关系。blockReport() 需要两个参数，第一个参数是一个 DatanodeRegistration 对象，用于标识数据节点的身份。第二个是一个长整型数组，包含数据块的信息。上报的为什么不是一个 Block 数组呢？我们知道，Block 对象有三个长整型成员变量，把它们放在一个长整型数组中，名字节点接收到信息时，就不需要创建大量的 Block 对象，而只需要使用一个工作对象，不断从数组里抽取出数据块，即可处理 blockReport() 上报的所有信息，减少了名字节点的负担。blockReport() 方法返回一个 DatanodeCommand 对象，其携带名字节点的指令。名字节点就是通过 DatanodeCommand 对象在 Namenode 与 Datanode 之间传递命令，是所有名字节点对数据节点指令的基类。
 
-注册之后，Datanode 通过 blockReport 方法汇报其所拥有的数据块信息，两个参数，第一个参数为 DatanodeRegistration，第二个是一个长整型数据，包含块的对象，而不是 Block 数组。若为 Block 数组，Namenode 接收到后需创建大量 Block 对象。Block 对象有三个长整型成员变量，可以把它们放在一个长整型数组中，这样 Namenode 就不需要创建大量 Block 对象，减少 Namenode 的负担。blockReport 方法返回一个 DatanodeCommand 对象，其携带名字节点的指令。名字节点就是通过 DatanodeCommand 对象在 Namenode 与 Datanode 之间传递命令，是所有名字节点对数据节点指令的基类。
-
-上报之后，Datanode 通过 sendHeartBeat 方法与 Namenode 通过心跳进行通信，携带自身信息的 DatanodeRegistration 对象以及当前 Datanode 的状态，返回一个 DatanodeCommand 对象。
+上报之后，Datanode 通过 sendHeartBeat() 方法与 Namenode 通过心跳进行通信，携带自身信息的 DatanodeRegistration 对象以及当前 Datanode 的状态，返回一个 DatanodeCommand 数组，它带回来一些列的名字节点指令。
 
 #### 3. 与数据块操作相关的方法
 
-reportBadBlock() 方法。数据块存储在数据节点上，可能由于各种原因导致数据块损坏，HDFS 使用循环冗余校验进行错误检验。reportBadBlock() 上报的是一组 LocatedBlocks 对象，其包括了 block 及其位置信息。名字节点收到后根据其删除错误的数据块。
+reportBadBlock() 方法。数据块存储在数据节点上，可能由于各种原因导致数据块损坏，HDFS 使用循环冗余校验进行错误检验。当发现数据块有问题，也就是校验出错时，就会通过 reportBadBlocks() 上报给名字节点。上报时，提供给名字节点的信息是一组 LocatedBlocks 对象，其包括了 Block 及其位置信息。名字节点根据这些信息，移除发生错误的数据块，以保证整个系统数据的完整性。
 
-blockReceived() 方法。该方法向 Namenode 报告已经完整地接受的一些数据块。接受的数据源既可以是 HDFS 客户端也可以是其他 Datanode。第一个参数是标识了数据节点的 DatanodeRegistration 对象，第二个参数是 Block 数组。blockReceived() 方法可以一次上报多个已经完整接受的数据块。在正常的数据块写入的过程中，数据节点只需要使用 blockReceived() 方法向 Namenode 确认数据块的接受情况，不涉及其他接口，是比较忙的一个 DatanodeProtocol 方法。在数据写入的过程中，会向名字节点上报正在写状态的数据块状态，以帮助名字节点进行租约恢复。
+blockReceived() 方法。该方法向 Namenode 报告已经完整地接收了一些数据块。接收的来源既可以是用户往 HDFS 上写文件时获得的数据块，也可以是其他的数据节点。第一个参数是标识了数据节点的 DatanodeRegistration 对象，第二个参数是一个 Block 数组，包含了已接收数据块的信息。blockReceived() 方法可以一次上报多个已经完整接收的数据块。在正常的数据块写入的过程中，数据节点只需要使用 blockReceived() 方法向名字节点确认数据块的接收情况，不涉及其他接口，是比较忙的一个 DatanodeProtocol 方法。在数据写入的过程中，会向名字节点上报正在写状态的数据块状态，以帮助名字节点进行租约恢复。
 
 ### HDFS InterDatanodeProtocol 接口
 
