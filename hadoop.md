@@ -14,7 +14,7 @@ HDFS 不同角色之间的通信方式有三种：RPC、HTTP、Socket
 
 #### 与数据块相关：
 
-数据块：在 HDFS 中抽象为 Block，包含三个成员变量：blockid，numbytes（文件数据大小），generationStamp（数据块版本号，每次对数据块的修改，版本号都会修改，用于数据一致性检查，具有相同 blockid 但版本号不同的数据块至少有一个是无效的，需要删除）。数据块的名字为 blk_<blockid>。
+数据块：在 HDFS 中抽象为 Block，包含三个成员变量：blockid，numbytes（文件数据大小），generationStamp（数据块版本号，每次对数据块的修改，版本号都会修改，用于数据一致性检查，具有相同 blockid 但版本号不同的数据块至少有一个是无效的，需要删除）。数据块的名字为 blk_blockid。
 
 LocatedBlock：已经确定了存储位置的数据块。成员变量有：Block、数据块所在节点信息 locs、数据块在对应文件中的偏移量。Locs 是一个类型为 DataNodeInfo 的数组，包含了所有可用的数据块位置。
 
