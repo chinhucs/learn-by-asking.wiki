@@ -74,17 +74,17 @@ blockReceived() 方法。该方法向 Namenode 报告已经完整地接收了一
 
 ### HDFS NamenodeProtocol 接口
 
-调用者有两个，一个是 SecondaryNamenode，一个是均衡器。
+调用者有两个，一个是 SecondaryNamenode，一个是 HDFS 工具：均衡器 balancer。
 
 1. 均衡器使用 NamenodeProtocol 中的 getBlocks() 方法和 getBlocksKey() 方法
 
-getBlocks() 可以获取一个数据节点上的一系列的数据块及其位置信息，均衡器根据这些信息将数据块从该节点移动到其他节点，以平衡各个数据节点数据块数量。
+getBlocks() 可以获取一个数据节点上的一系列的数据块及其位置信息，根据这些返回值，均衡器可以把数据块从该数据节点移动到其他数据节点，以达到平衡各个数据节点数据块数量的目的；getBlockKeys() 用于支持这个过程中需要的安全性。
 
 2. SecondaryNamenode：
 
-getEditLogsize() 获得编辑日志文件的大小，如果很小，则不需要合并。
+getEditLogsize() 获得编辑日志文件的大小，如果很小，第二名字节点就不需要合并镜像数据和编辑日志。
 
-第二命名节点通过 rollEditLog 通知命名节点开始一个合并操作。此时 Namenode 停止 editLog 的使用并创建一个新的 editLog，SecondaryNamenode 通过 HTTP 的流式接口获取待合并的 fsimage 和 editlog 之后进行合并，合并之后 SecondaryNamenode 通过 HTTP 并上传元数据镜像。合并结束后，远程无参的 rollFsImage() 方法被调用，Namenode 进行一些必要的处理完成合并。
+第二命名节点通过 rollEditLog 通知名字节点开始一次合并过程。此时名字节点会停止使用当前的编辑日志，并启用新的日志文件，以方便第二名字节点通过基于 HTTP 的流式接口，获取待合并的命名空间镜像和镜像编辑日志。合并之后 SecondaryNamenode 通过 HTTP 并上传元数据镜像。合并结束后，远程无参的 rollFsImage() 方法被调用，Namenode 进行一些必要的处理完成合并。
 
 Namenode 有内建的 HTTP 服务器，当需要下载 fsimage 和 editlog 时，SecondaryNamenode 使用内建的 HTTP 服务器的 get 操作获取数据。合并完成后通知 Namenode，Namenode 以 get 的方式从 SecondaryName 下载新的 fsimage。
 
