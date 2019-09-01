@@ -18,7 +18,7 @@ HDFS 不同角色之间的通信方式有三种：RPC、HTTP、Socket
 
 LocatedBlock：已经确定了存储位置的数据块。成员变量有：Block、数据块所在节点信息 locs、数据块在对应文件中的偏移量 offset。locs 是一个类型为 DatanodeInfo 的数组，包含了所有可用的数据块位置。
 
-LocatedBlocks：可用于依次定位多个数据块，包含一系列的 LocatedBlock 对象。
+LocatedBlocks：可用于一次定位多个数据块，包含一系列的 LocatedBlock 对象。
 
 BlockLocalPathInfo：用于 HDFS 数据块本地读优化。当数据块与客户端位于同一台机器时，不通过数据节点读数据，而是直接本地读。
 
