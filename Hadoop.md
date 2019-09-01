@@ -30,9 +30,9 @@ DatanodeInfo：提供附加状态信息，包括容量、已使用容量、剩�
 
 ### HDFS ClientProtocol 接口
 
-客户端与名字节点的通信协议定义在这个接口中。主要有两种：与 Hadoop 文件系统相关；一种与查询、设置 HDFS 状态等相关。
-* 与 Hadoop 文件系统相关：ClientProtocol 接口中定义的与元数据相关的方法与 Hadoop 抽象文件系统中定义的方法有对应的关系。
-* 客户端读数据时涉及的操作较少，主要包括 getBlockLocations（返回 LocatedBlocks 对象）和 reportBadBlocks 两个方法。写数据涉及方法较多，用于打开文件的 create、append、用于追加数据块的 addBlock 方法、abandonBlock 方法、持久化数据的方法 fsync、关闭文件的方法 complete、租约相关的方法。
+客户端与名字节点的通信协议定义在这个接口中。主要有两种：用于实现 Hadoop 文件系统相关功能的能力；用于对 HDFS 状态进行查询、设置的能力。
+* 与 Hadoop 文件系统相关：可以细分为三类，包括文件/目录元数据部分的操作、写文件相关的操作和读文件相关的操作。ClientProtocol 中包含的元数据操作接口函数，和 Hadoop 抽象文件系统中相应的方法有着对应的关系。客户端读文件时，名字节点配合的工作比较少，只涉及getBlockLocations() 和 reportBadBlocks() 两个方法。写文件涉及方法较多，用于打开文件的 create()、append()、用于追加数据块的 addBlock()、abandonBlock()、持久化文件信息的 fsync()、关闭文件的 complete()、租约相关的方法。
+* HDFS 状态相关：用于管理 HDFS 状态，实现多功能工具 dfsadmin 的接口方法
 
 ### HDFS ClientDatanodeProtocol 接口
 
