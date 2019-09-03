@@ -1,5 +1,22 @@
 ### 直接看知识点，未免感觉枯燥，通过提出一系列问题，然后去搜索、思考，然后得到解答，或许更有意思。
 
+### HDFS 简介
+
+HDFS 是分布式文件系统，它默认的存储单元是 64M 的数据块, 包括 namenode, datanode, secondary namenode.
+
+namenode(元数据节点)：
+1. namenode 是用来管理文件系统的命名空间的，它将所有的文件和文件夹的元数据都保存在一个文件系统树中。
+2. 这些信息也会在硬盘上保存成命名空间镜像(namespace image)及修改日志(edit log)。
+3. 它还保存了一个文件里面包括哪些数据块，分布在哪些数据节点上，但是这些信息不存储在硬盘上，而是系统启动时从数据节点(datanode)收集的。
+
+datanode(数据节点)：datanode 是真正存储数据的地方。
+1. client 或者 namenode 可以向 datanode 请求写入或者读出数据块。
+2. 定时向 namenode 汇报存储数据块信息。
+
+seccondary namenode(从元数据节点)：它并不是备用的 namenode 节点，它负责不同的事。
+1. 它会周期性地将 namenode 的 namespace image 和 editlog 合并，以防日志文件过大。
+2. 合并之后的 namespace image 会在 secondary namenode 中保存一份，防止 namenode 节点失败时可以恢复。
+
 ### 简述 HDFS 中的接口类型
 
 客户端相关接口：ClientProtocol（客户端与名字节点）、ClientDatanodeProtocol（客户端与数据节点之间）
