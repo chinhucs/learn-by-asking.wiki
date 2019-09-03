@@ -370,9 +370,9 @@ FastCp 采用硬链接的方式，比较适合在联邦 Namenode 中 Namenode �
 是 Namenode 水平扩展方案，该方案允许 HDFS 创建多个 namespace 以提高集群的扩展性和隔离性。联邦 HDFS 允许每个 Namenode 管理文件系统命名空间的一部分。每个 Namenode 维护一个命名空间，不同 Namenode 之间的命名空间互相独立。数据块池不再切分，因此每个 Datanode 需要注册到每个 Namenode。
 
 HDFS 的底层存储是可以水平扩展的（底层存储是指 Datanode，当集群存储空间不够时，可简单地添加机器以进行水平扩展），但 namespace 不可以。当前地 namespace 只能存放在单个 Namenode 上，而 Namenode 在内存中存储了整个分布式文件系统中的元数据信息，这限制了集群中的数据块、文件和目录的数目。
-1. 多个 Namenode 共用一个集群里 Datanode 上的存储资源，每个 Namenode 都可以单独堆外提供服务
+1. 多个 Namenode 共用一个集群里 Datanode 上的存储资源，每个 Namenode 都可以单独对外提供服务
 2. 每个 Namenode 都会定义一个存储池，有单独的 id，每个 Datanode 都为所有存储池提供存储
-3. Datanode 会按照存储池 id 向其队形的 Namenode 汇报块信息，同时，Datanode 会向所有 Namenode 汇报本地存储可用资源情况
+3. Datanode 会按照存储池 id 向其对应的 Namenode 汇报块信息，同时，Datanode 会向所有 Namenode 汇报本地存储可用资源情况
 4. 如果需要在客户端方便地访问若干个 Namenode 上的资源，可以使用客户端挂在表，把不同的目录映射到不同的 Namenode，但 Namenode 上必须存在相应的目录
 
 由于使用多个命名空间，对于划分和管理这些命名空间，采用客户端挂载表的形式显示。客户端访问时通过该表会找到所属的命名空间。
