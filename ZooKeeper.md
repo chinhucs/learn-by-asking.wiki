@@ -113,7 +113,7 @@ learner 学习策略三种：
 
 ### 简述 ZAB 集群数据同步的过程
 
-Zookeeper 中的事务都是有一个全局唯一的 ID 成为 zxid，zxid 由两部分组成：一部分为 leader 周期 epoch，另一部分为递增计数器。从算法的角度描述数据同步的过程：
+ZooKeeper 中的事务都是有一个全局唯一的 ID 成为 zxid，zxid 由两部分组成：一部分为 leader 周期 epoch，另一部分为递增计数器。从算法的角度描述数据同步的过程：
 
 #### 第一阶段（准 leader 生成初始化事务集合）
 1. 对于准 leader，集群中的所有 followe r向准 leader 发送一个自己最后接受的事务的 epoch 值
@@ -126,13 +126,13 @@ Zookeeper 中的事务都是有一个全局唯一的 ID 成为 zxid，zxid 由�
 2. 当 follower 收到后，会接受初始化事务集合里的事务，并执行，随后反馈给准 leader 表明自己已处理
 3. 准 leader 收到后给 follower 发送 commit 消息，follower 收到 commit 后提交事务，完成数据同步。
 
-注：在 Zookeeper 选举中，通过投票（内部投票与外部投票）。同步过程与上相似，但是会简单一些，因为选举得到的 leader 就是 zxid 最大的机器。若 zxid 一致则选取的是 myid 最大的机器。
+注：在 ZooKeeper 选举中，通过投票（内部投票与外部投票）。同步过程与上相似，但是会简单一些，因为选举得到的 leader 就是 zxid 最大的机器。若 zxid 一致则选取的是 myid 最大的机器。
 
 ### 简述 zookeeper 中的 ACL
 
-ACL 全称 Access Control，在分布式系统中非常重要。Zookeeper 中的 ACL 由三部分组成：权限模式（Scheme）、授权对象（ID）、权限（Permission）。
+ACL 全称 Access Control，在分布式系统中非常重要。ZooKeeper 中的 ACL 由三部分组成：权限模式（Scheme）、授权对象（ID）、权限（Permission）。
 
-传统的文件系统中，ACL 分为两个维度，一个是属组，一个是权限，子目录/文件默认继承父目录的 ACL。而在 Zookeeper 中，node 的 ACL 是没有继承关系的，是独立控制的。Zookeeper 的 ACL，可以从三个维度来理解：一是 scheme; 二是 id; 三是 permission，通常表示为scheme:id:permissions, 下面从这三个方面分别来介绍：
+传统的文件系统中，ACL 分为两个维度，一个是属组，一个是权限，子目录/文件默认继承父目录的 ACL。而在 ZooKeeper 中，node 的 ACL 是没有继承关系的，是独立控制的。ZooKeeper 的 ACL，可以从三个维度来理解：一是 scheme; 二是 id; 三是 permission，通常表示为scheme:id:permissions, 下面从这三个方面分别来介绍：
 
 1. scheme：scheme 对应于采用哪种方案来进行权限管理，zookeeper 实现了一个 pluggable 的 ACL 方案，可以通过扩展 scheme，来扩展 ACL 的机制。zookeeper-3.4.4 缺省支持下面几种 scheme：
 * world：它下面只有一个 id，叫 anyone, world:anyone 代表任何人，zookeeper 中对所有人有权限的节点就是属于 world:anyone 的
@@ -183,7 +183,7 @@ zookeeper 本身是集群，推荐配置不少于 3 个服务器。zookeeper 自
 
 #### leader 的选举
 
-Leader 选举是保证分布式数据一致性的关键所在。当 Zookeeper 集群中的一台服务器出现以下两种情况之一时，需要进入 Leader 选举。
+Leader 选举是保证分布式数据一致性的关键所在。当 ZooKeeper 集群中的一台服务器出现以下两种情况之一时，需要进入 Leader 选举。
 1. 服务器初始化启动。
 2. 服务器运行期间无法和 Leader 保持连接。
 
@@ -203,7 +203,7 @@ Leader 选举是保证分布式数据一致性的关键所在。当 Zookeeper �
 
 2. 服务器运行时期的 Leader 选举
     
-    在 Zookeeper 运行期间，Leader 与非 Leader 服务器各司其职，即便当有非 Leader 服务器宕机或新加入，此时也不会影响 Leader，但是一旦 Leader 服务器挂了，那么整个集群将暂停对外服务，进入新一轮 Leader 选举，其过程和启动时期的 Leader 选举过程基本一致。假设正在运行的有 Server1、Server2、Server3 三台服务器，当前 Leader 是 Server2，若某一时刻 Leader 挂了，此时便开始 Leader 选举。选举过程如下：
+    在 ZooKeeper 运行期间，Leader 与非 Leader 服务器各司其职，即便当有非 Leader 服务器宕机或新加入，此时也不会影响 Leader，但是一旦 Leader 服务器挂了，那么整个集群将暂停对外服务，进入新一轮 Leader 选举，其过程和启动时期的 Leader 选举过程基本一致。假设正在运行的有 Server1、Server2、Server3 三台服务器，当前 Leader 是 Server2，若某一时刻 Leader 挂了，此时便开始 Leader 选举。选举过程如下：
     1. 变更状态。Leader 挂后，余下的非 Observer 服务器都会将自己的服务器状态变更为 LOOKING，然后开始进入 Leader 选举过程。
     2. 每个 Server 会发出一个投票。在运行期间，每个服务器上的 ZXID 可能不同，此时假定 Server1 的 ZXID 为 123，Server3 的 ZXID 为 122；在第一轮投票中，Server1 和 Server3 都会投自己，产生投票(1, 123)，(3, 122)，然后各自将投票发送给集群中所有机器。
     3. 接收来自各个服务器的投票。与启动时过程相同。
