@@ -20,9 +20,7 @@ ZAB 有两种模式：故障恢复模式以及消息广播模式。
 1. 保证已经在 leader 机器上提交的事务最终被所有机器提交
 2. 丢弃只在 leader 机器上被提出的事务
 
-为保证以上两点：
-* Leader选举：选择 ZXID 最大的节点作为 Leader。
-* 数据同步：leader 为每个 follower 创建一个队列，将没有被各个 follower 提交的事务 proposal 填入各个队列，并分发给 follower。follower 事务同步以后，leader 会将它加入到真正可用 follower 列表中。
+为保证以上两点，选举时如果选择 ZXID 最大的节点作为 leader 就可以解决上述问题。数据同步是为每个 follower 创建一个队列，leader 将各个 follower 没有提交的事务写入各个队列，并发送给各个 follower。follower 事务同步以后，leader 会将它加入到真正可用 follower 列表中。
 
 Leader 重新选举条件：
 1. leader 宕机或发生故障
