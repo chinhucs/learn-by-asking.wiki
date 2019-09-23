@@ -21,7 +21,7 @@ happens-before 口诀：如果两个操作之间具有 happens-before 关系，�
 
 最常见的 ThreadLocal 使用场景为：用来解决数据库连接、Session 管理等。
 
-由于请求中的一个事务涉及多个 DAO 操作，而这些 DAO　中的　Connection 不能从连接池中获得，如果从连接池获得的话，两个 DAO 就用到了两个 Connection，这样的话是没有办法完成一个事务的。DAO 中的 Connection 如果是从 ThreadLocal 中获得 Connection 的话，那么这些 DAO 就会被纳入到同一个 Connection 之下。
+由于请求中的一个事务涉及多个 DAO 操作，而这些 DAO 中的 Connection 不能从连接池中获得，如果从连接池获得的话，两个 DAO 就用到了两个 Connection，这样的话是没有办法完成一个事务的。DAO 中的 Connection 如果是从 ThreadLocal 中获得 Connection 的话，那么这些 DAO 就会被纳入到同一个 Connection 之下。
 
 ### Java 中如何创建线程？
 
