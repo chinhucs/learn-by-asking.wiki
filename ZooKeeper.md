@@ -100,7 +100,7 @@ learner 学习策略三种：
 ZooKeeper 中的事务都是有一个全局唯一的 ID 成为 zxid，zxid 由两部分组成：一部分为 leader 周期 epoch，另一部分为递增计数器。从算法的角度描述数据同步的过程：
 
 #### 第一阶段（准 leader 生成初始化事务集合）
-1. 对于准 leader，集群中的所有 followe r向准 leader 发送一个自己最后接受的事务的 epoch 值
+1. 对于准 leader，集群中的所有 follower 向准 leader 发送一个自己最后接受的事务的 epoch 值
 2. 然后当准 leader 收到集群中过半的 follower 发送的 epoch 值之后，在其中选出最大的 epoch 值，这边可以称为 e 值，并加 1 得到 e1，并将这个 e1 发送到集群中过半的 follower。
 3. 当 follower 收到准 leader 发送的 epoch 值后，与自己的 epoch 值比较。若小于，则将自己的 epoch 值更新为 e1，并向准 leader 发送ACK 消息，包括 epoch 值和历史事务集合。
 4. 当准 leader 收到 ACK 信息后会在所有的历史事务集合中选择其中的一个历史事务集合作为初始化事务集合，该历史事务集合满足其 zxid 最大。
