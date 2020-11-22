@@ -2,7 +2,7 @@
 
 ### HDFS 简介
 
-HDFS 是分布式文件系统，它默认的存储单元是 64M 的数据块, 包括 namenode, datanode, secondary namenode.
+HDFS 是分布式文件系统，它默认的存储单元是 128M 的数据块, 包括 namenode, datanode, secondary namenode.
 
 namenode(元数据节点)：
 1. namenode 是用来管理文件系统的命名空间的，它将所有的文件和文件夹的元数据都保存在一个文件系统树中。
